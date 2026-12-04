@@ -32,6 +32,10 @@ export default class Chat extends View {
     if (checking()) return;
     // Questions on screen: checked while the agent waits for you.
     cx.timer.every(1500, async cx => {
+      // A command (/model, a skill) leaves no message of yours in the transcript: its note goes after a while.
+      const before = this.pending.length;
+      this.pending = this.pending.filter(p => Date.now() - p.sent < (p.command ? 6000 : 60000));
+      if (this.pending.length !== before) cx.notify();
       const a = this.agent();
       if (a?.status !== "blocked" || !this.term) { if (this.prompt) { this.prompt = null; cx.notify(); } return; }
       const p = await screenPrompt(this.term).catch(() => null);
@@ -57,6 +61,8 @@ export default class Chat extends View {
     this.images = 0;
     this.suggest = null;
     this.modelMenu = false;
+    // Sent but not yet in the transcript: shown at once, dropped when the agent's copy arrives.
+    this.pending = [];
   }
 
   agent() {
@@ -90,6 +96,7 @@ export default class Chat extends View {
           if (gen !== this.gen) return;
           if (got.fresh) { this.messages = []; this.tools = new Map(); }
           adapter.apply(this.messages, this.tools, got.lines);
+          this.settle();
           if (this.messages.length > KEEP) this.messages = this.messages.slice(-KEEP);
           const grew = got.lines.length > 0 || this.loading;
           offset = got.next;
@@ -125,11 +132,20 @@ export default class Chat extends View {
     this.attachments = [];
     this.suggest = null;
     this.stick = true;
+    this.pending.push({ text: text || "Picture", sent: Date.now(), command: text.startsWith("/"), images: this.images });
     // A pasted picture alone: the terminal already holds it, Enter sends it.
     if (!text) run("terminal.send_key", { keys: "enter", terminal: this.term });
     else hc(["send", this.term, text]).catch(() => {});
     this.images = 0;
     cx?.notify();
+  }
+
+  // Drops the pending messages the transcript now has (same text, spaces aside).
+  settle() {
+    if (!this.pending.length) return;
+    const norm = t => String(t ?? "").replace(/\s+/g, " ").trim();
+    const recent = this.messages.filter(m => m.kind === "user").slice(-10).map(m => norm(m.text));
+    this.pending = this.pending.filter(p => p.command || !recent.some(r => r === norm(p.text) || r.startsWith(norm(p.text))));
   }
 
   // ----- the composer's / and @ lists -----
@@ -213,6 +229,19 @@ export default class Chat extends View {
     return h_flex().w_full().justify_end().child(
       div().max_w(560).px(14).py(9).rounded(14).bg(t.selected).text_color(t.foreground).text_size(13.5).line_height("20px")
         .child(TextView.markdown(`chat-u-${i}`, m.text).selectable()));
+  }
+
+  // Yours, on its way: the same bubble, lighter, with a word under it.
+  pendingRow(t, p, i) {
+    if (p.command) {
+      return h_flex().w_full().justify_center().child(h_flex().gap(6).items_center().px(10).h(24).rounded(12).bg(t.hover)
+        .text_size(12).text_color(t.muted).child(svg(ICON("slash")).size(11)).child(`${p.text.slice(1)} sent`));
+    }
+    return v_flex().w_full().items_end().gap(4)
+      .child(div().max_w(560).px(14).py(9).rounded(14).bg(t.selected).opacity(0.7).text_color(t.foreground).text_size(13.5).line_height("20px")
+        .child(TextView.markdown(`chat-p-${i}`, p.text).selectable()))
+      .child(h_flex().gap(5).items_center().pr(4).text_size(11).text_color(t.dim)
+        .child(svg("mods/workspace-chrome/spinner.svg").size(10).spin(900)).child("Sending…"));
   }
 
   assistant(t, m, i) {
@@ -390,6 +419,7 @@ export default class Chat extends View {
     this.messages.forEach((m, i) => { if (m.kind !== "tool") lastText = i; });
     const rows = this.messages.map((m, i) => m.kind === "user" ? this.user(t, m, i)
       : m.kind === "assistant" ? this.assistant(t, m, i) : this.tool(t, m, i, live && i > lastText));
+    this.pending.forEach((p, i) => rows.push(this.pendingRow(t, p, i)));
     if (this.prompt && a?.status === "blocked") rows.push(this.promptCard(t));
     if (this.stick && rows.length) { this.scroll.scroll_to_item(rows.length - 1); this.stick = false; }
 
