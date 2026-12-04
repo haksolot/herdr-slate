@@ -377,6 +377,15 @@
                   "background": "border"
                 },
                 {
+                  "id": "chat",
+                  "type": "block",
+                  "content": {
+                    "mod": "slate-chat"
+                  },
+                  "hidden": true,
+                  "background": "background"
+                },
+                {
                   "id": "panel",
                   "type": "column",
                   "children": [

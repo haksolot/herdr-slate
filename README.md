@@ -10,6 +10,11 @@ borders, quiet chrome and status shown only where it says something.
 - **Tabs**: each tab is an island, the agent's folder is in its tooltip, Files and Changes sit on
   the right, a slim 38 px top bar.
 - **Menus**: every item has an icon, every button a hover state and a pointer cursor.
+- **Chat view** (preview): the chat button beside Files and Changes swaps the terminals for the
+  focused agent's conversation as a chat: Markdown replies, tool calls you can open, your messages
+  as bubbles, a box that types into the agent's terminal, and buttons for the choices of a
+  permission prompt. Claude Code on Windows for now; agents plug in as adapters
+  (`mods/slate-chat/adapters/`).
 - **Command palette**: Ctrl+Shift+P opens it centred in the window.
 - **Sub-agent peek**: a slim bar with square icon buttons.
 - **Themes**: `slate-dark` and `slate-light`.
@@ -23,6 +28,14 @@ helpers, four switches turn Slate's own pieces off, back to Herdr's:
 - **Centred command palette**: off, Herdr's palette at the top of the window.
 - **Slate + menu**: off, Herdr's + menu.
 - **Slate sub-agent bar**: off, Herdr's peek.
+
+## What the chat view reads and runs
+
+To show an agent's conversation, `slate-chat` runs `mods/slate-chat/helper.ps1` with PowerShell.
+The helper finds the Claude Code session under the terminal's process (`~/.claude/sessions/`) and
+reads the end of its transcript (`~/.claude/projects/`). It reads nothing else and sends nothing
+anywhere. What you write goes to the agent's terminal with `hc send`; a choice presses its number
+key in that terminal.
 
 ## Install
 
@@ -45,6 +58,7 @@ The layout uses the Inter font when it is installed, and the app's default font 
 | `mods/slate-tabs` | Tab islands and window buttons |
 | `mods/slate-menu` | Terminal and tab menu with icons |
 | `mods/slate-new-menu` | The + menu |
+| `mods/slate-chat` | The chat view and its agent adapters |
 | `mods/slate-palette` | The command palette, opened centred |
 | `keys.json` | Ctrl+Shift+P for the palette, in the slate layout only |
 | `mods/slate-peek` | The bar over a peeked sub-agent |

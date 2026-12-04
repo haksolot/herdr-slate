@@ -65,6 +65,8 @@ export default class Tabs extends View {
     if (!checking()) cx.spawn(async () => {
       for (;;) {
         const command = await nextCommand();
+        // "slate-tabs.chat": swap the terminals (main) for the focused agent's chat, and back.
+        if (command === "chat") { this.toggleChat(); continue; }
         if (command !== "palette") continue;
         if (layoutOptions().centred_palette === false) { run("app.palette"); continue; }
         // Pressed again while open: close it (the dialog doesn't see the key, the binding does).
@@ -77,6 +79,13 @@ export default class Tabs extends View {
     });
     this.scroll = ScrollHandle.new();
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
+  }
+
+  toggleChat() {
+    const chat = findNode(layout(), "chat");
+    if (!chat) return;
+    if (chat.hidden) { run("layout.show", { id: "chat" }); run("layout.hide", { id: "main" }); }
+    else { run("layout.show", { id: "main" }); run("layout.hide", { id: "chat" }); }
   }
 
   savePanel(space, value) {
@@ -300,6 +309,13 @@ export default class Tabs extends View {
 )
       .child(div().flex_1())
       .child(h_flex().h_full().flex_none().items_center()
+        .when(Boolean(findNode(root, "chat")), el => {
+          const on = !findNode(root, "chat").hidden;
+          return el.child(h_flex().id("panel-chat").h(24).w(24).justify_center().flex_none().items_center().rounded(7)
+            .tooltip(on ? "Terminal view" : "Chat view").when(on, el => el.bg(t.selected)).text_color(on ? t.foreground : t.muted)
+            .hover(s => s.bg(t.hover)).on_mouse_down("left", stop).cursor_pointer()
+            .on_click(() => this.toggleChat()).child(svg("mods/slate-chat/icons/chat.svg").size(14)));
+        })
         .when(panelIcons && enabled.includes("files"), el => el.child(panelButton("files", "Files", "mods/files/file.svg")))
         .when(panelIcons && enabled.includes("changes"), el => el.child(panelButton("changes", "Changes", "mods/changes/changes.svg")))
         .when(w?.buttons, el => el.child(h_flex().ml(compact ? 0 : 16).gap(compact ? 4 : 8).flex_none()
