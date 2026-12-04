@@ -93,12 +93,13 @@ export const claude = {
   id: "claude",
   label: "Claude Code",
 
-  // Models /model accepts by alias.
+  // The current models, by the ID /model accepts. Default: the account's own choice.
   models: [
-    { id: "default", label: "Default", detail: "The account's recommended model" },
-    { id: "opus", label: "Opus", detail: "Most capable" },
-    { id: "sonnet", label: "Sonnet", detail: "Fast and capable" },
-    { id: "haiku", label: "Haiku", detail: "Fastest" },
+    { id: "default", label: "Default", detail: "Your account's recommended model" },
+    { id: "claude-fable-5-2", label: "Fable 5.2", detail: "Most capable, for the hardest work" },
+    { id: "claude-opus-5-5", label: "Opus 5.5", detail: "Deep reasoning and long tasks" },
+    { id: "claude-sonnet-5-5", label: "Sonnet 5.5", detail: "Fast and capable, for everyday work" },
+    { id: "claude-haiku-5-5", label: "Haiku 5.5", detail: "Fastest, for quick tasks" },
   ],
 
   // "claude-opus-5-5" -> "Opus 5.5".

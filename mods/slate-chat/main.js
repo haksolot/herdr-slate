@@ -273,19 +273,25 @@ export default class Chat extends View {
         .when(Boolean(it.source), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(it.source)))));
   }
 
+  // Each row: the name over one line saying what it's for. Rows size to that text, 4 px apart,
+  // inside the same 4 px padding as the / and @ lists.
   modelPicker(t) {
     const models = this.adapter?.models ?? [];
-    const current = this.adapter?.modelName?.(this.tools.model) ?? null;
-    return v_flex().absolute().bottom_full().left(20).mb(6).w(240).p(4).rounded(12)
+    const current = this.tools.model ?? null;
+    return v_flex().absolute().bottom_full().left(20).mb(6).w(280).p(4).gap(2).rounded(12)
       .bg(t.popover).border_1().border_color(t.border).shadow_lg()
-      .child(div().px(8).pt(4).pb(2).text_size(11).text_color(t.dim).child(current ? `Now: ${current}` : "Model"))
-      .children(models.map(m => h_flex().id(`chat-model-${m.id}`).h(34).px(8).gap(10).items_center().rounded(8)
-        .hover(s => s.bg(t.hover)).cursor_pointer()
-        .on_click((_e, cx) => { this.modelMenu = false; this.adapter.setModel(this.term, m.id); cx.notify(); })
-        .child(v_flex().flex_1().min_w(0)
-          .child(div().text_size(13).text_color(t.foreground).child(m.label))
-          .child(div().text_size(11).text_color(t.dim).child(m.detail)))
-        .when(Boolean(current) && current.toLowerCase().startsWith(m.label.toLowerCase()), el => el.child(svg(ICON("check")).size(13).text_color(t.accent)))));
+      .child(div().px(10).pt(6).pb(4).text_size(11).text_color(t.dim).child("Model"))
+      .children(models.map(m => {
+        const on = current === m.id;
+        return h_flex().id(`chat-model-${m.id}`).w_full().px(10).py(7).gap(10).items_center().rounded(8)
+          .when(on, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer()
+          .on_click((_e, cx) => { this.modelMenu = false; this.adapter.setModel(this.term, m.id); cx.notify(); })
+          .child(v_flex().flex_1().min_w(0).gap(2)
+            .child(div().text_size(13).line_height("17px").text_color(t.foreground).child(m.label))
+            .child(div().text_size(11.5).line_height("15px").text_color(t.dim).truncate().child(m.detail)))
+          .child(h_flex().size(14).flex_none().items_center().justify_center()
+            .when(on, el => el.child(svg(ICON("check")).size(13).text_color(t.accent))));
+      }));
   }
 
   chip(t, id, icon, label, onRemove) {
