@@ -378,12 +378,28 @@
                 },
                 {
                   "id": "chat",
-                  "type": "block",
-                  "content": {
-                    "mod": "slate-chat"
-                  },
+                  "type": "column",
                   "hidden": true,
-                  "background": "background"
+                  "background": "background",
+                  "corners": {
+                    "radii": [
+                      11,
+                      11,
+                      11,
+                      11
+                    ],
+                    "outside": "chrome"
+                  },
+                  "children": [
+                    {
+                      "id": "chat-body",
+                      "type": "block",
+                      "content": {
+                        "mod": "slate-chat"
+                      },
+                      "background": "background"
+                    }
+                  ]
                 },
                 {
                   "id": "panel",

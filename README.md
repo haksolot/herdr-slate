@@ -13,7 +13,8 @@ borders, quiet chrome and status shown only where it says something.
 - **Chat view** (preview): the chat button beside Files and Changes swaps the terminals for the
   focused agent's conversation as a chat: Markdown replies, tool calls you can open, your messages
   as bubbles, a box that types into the agent's terminal, and buttons for the choices of a
-  permission prompt. Claude Code, on this computer, for now; agents plug in as adapters
+  permission prompt. The box picks the model, lists commands and skills on `/` and files and
+  folders on `@`, and attaches files (picked, dropped, or pictures pasted). Claude Code, on this computer, for now; agents plug in as adapters
   (`mods/slate-chat/adapters/`).
 - **Command palette**: Ctrl+Shift+P opens it centred in the window.
 - **Sub-agent peek**: a slim bar with square icon buttons.
@@ -36,7 +37,9 @@ helpers, four switches turn Slate's own pieces off, back to Herdr's:
 - `~/.claude/sessions/`, to find which Claude Code session runs in which terminal (a session
   belongs to the newest terminal opened before it started);
 - that session's transcript in `~/.claude/projects/`, a range of lines at a time, through
-  `hc file read`.
+  `hc file read`;
+- for `/`, the skills and commands in `~/.claude/` and in the session's folder `.claude/`; for `@`,
+  the session's folder (`git ls-files` when it is a repository).
 
 What you write goes to the agent's terminal with `hc send`; a choice presses its number key in
 that terminal.

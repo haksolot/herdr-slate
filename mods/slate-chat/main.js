@@ -7,7 +7,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle, TextView, TextareaState, Textarea } from "gpui-base";
-import { agents, checking, focused, hc, run, theme, watchFolder } from "herdr";
+import { agents, checking, focused, hc, pickFiles, run, theme, watchFolder } from "herdr";
 import { adapterFor, screenPrompt } from "./adapters/index.js";
 
 const KEEP = 400; // messages kept in view
@@ -18,7 +18,15 @@ export default class Chat extends View {
     this.scroll = ScrollHandle.new();
     this.input = TextareaState.new({ placeholder: "Message the agent…" });
     this.input.set_auto_grow(1, 8);
-    this.input.on("submit", (_e, cx) => this.send(cx));
+    this.input.on("submit", (_e, cx) => { if (this.suggest?.items.length) this.pick(this.suggest.items[this.suggest.at], cx); else this.send(cx); });
+    this.input.on("change", (_e, cx) => this.updateSuggest(cx));
+    // A picture pasted here goes to the agent's terminal, which keeps it for the next message.
+    this.input.on("paste_other", (_e, cx) => {
+      if (!this.term || !this.adapter?.pasteImage) return;
+      this.adapter.pasteImage(this.term);
+      this.images++;
+      cx.notify();
+    });
     this.reset(null);
     this.gen = 0;
     if (checking()) return;
@@ -41,6 +49,14 @@ export default class Chat extends View {
     this.openTools = new Set();
     this.watch?.cancel();
     this.watch = null;
+    this.adapter = null;
+    this.cwd = null;
+    this.fileList = null;
+    this.commandList = null;
+    this.attachments = [];
+    this.images = 0;
+    this.suggest = null;
+    this.modelMenu = false;
   }
 
   agent() {
@@ -56,6 +72,7 @@ export default class Chat extends View {
     if (!term || checking()) { this.loading = false; return; }
     const info = this.agent();
     const adapter = adapterFor(info);
+    this.adapter = adapter;
     if (!adapter) {
       this.loading = false;
       this.error = info ? `No chat view for ${info.program?.name ?? "this agent"} yet.` : "This terminal isn't running an agent.";
@@ -65,6 +82,7 @@ export default class Chat extends View {
       const where = await adapter.locate(term).catch(e => ({ error: String(e?.message ?? e) }));
       if (gen !== this.gen) return;
       if (where.error) { this.loading = false; this.error = where.error; cx.notify(); return; }
+      this.cwd = where.cwd ?? null;
       let offset = -1;
       for (;;) {
         try {
@@ -99,12 +117,88 @@ export default class Chat extends View {
   }
 
   send(cx) {
-    const text = this.input.value().trim();
-    if (!text || !this.term) return;
+    if (!this.term) return;
+    const typed = this.input.value().trim();
+    const text = this.adapter?.withFiles ? this.adapter.withFiles(typed, this.attachments) : typed;
+    if (!text && !this.images) return;
     this.input.set_value("");
+    this.attachments = [];
+    this.suggest = null;
     this.stick = true;
-    hc(["send", this.term, text]).catch(() => {});
+    // A pasted picture alone: the terminal already holds it, Enter sends it.
+    if (!text) run("terminal.send_key", { keys: "enter", terminal: this.term });
+    else hc(["send", this.term, text]).catch(() => {});
+    this.images = 0;
     cx?.notify();
+  }
+
+  // ----- the composer's / and @ lists -----
+
+  // The word being typed at the cursor, when it starts with / (first word) or @.
+  token() {
+    const value = this.input.value();
+    const cursor = this.input.selected_range()?.end ?? value.length;
+    const before = value.slice(0, cursor);
+    const m = /(^|\s)([\/@])([^\s]*)$/.exec(before);
+    if (!m) return null;
+    const start = before.length - m[2].length - m[3].length;
+    if (m[2] === "/" && before.slice(0, start).trim()) return null;
+    return { kind: m[2], query: m[3].toLowerCase(), start, cursor, value };
+  }
+
+  updateSuggest(cx) {
+    const tok = this.token();
+    if (!tok || !this.adapter) { if (this.suggest) { this.suggest = null; cx.notify(); } return; }
+    const list = tok.kind === "/" ? this.commandList : this.fileList;
+    if (!list) {
+      // Loaded once per session, on first use.
+      const load = tok.kind === "/" ? this.adapter.commands?.(this.cwd) : this.adapter.files?.(this.cwd);
+      if (!load) return;
+      const term = this.term;
+      cx.spawn(async cx => {
+        const got = await load.catch(() => []);
+        if (term !== this.term) return;
+        if (tok.kind === "/") this.commandList = got; else this.fileList = got;
+        this.updateSuggest(cx);
+      });
+      this.suggest = { kind: tok.kind, items: [], at: 0, loading: true };
+      cx.notify();
+      return;
+    }
+    const q = tok.query;
+    let items;
+    if (tok.kind === "/") {
+      items = list.filter(c => c.name.toLowerCase().includes(q))
+        .sort((a, b) => (b.name.toLowerCase().startsWith(q) ? 1 : 0) - (a.name.toLowerCase().startsWith(q) ? 1 : 0))
+        .slice(0, 8).map(c => ({ label: "/" + c.name, detail: c.detail, source: c.source, insert: "/" + c.name + " " }));
+    } else {
+      // Paths whose name starts with the query first, then anywhere in the path.
+      const name = p => p.replace(/\/$/, "").split("/").pop().toLowerCase();
+      items = list.filter(p => p.toLowerCase().includes(q))
+        .sort((a, b) => (name(b).startsWith(q) ? 1 : 0) - (name(a).startsWith(q) ? 1 : 0) || a.length - b.length)
+        .slice(0, 8).map(p => ({ label: p, folder: p.endsWith("/"), insert: "@" + p + " " }));
+    }
+    this.suggest = { kind: tok.kind, items, at: Math.min(this.suggest?.at ?? 0, Math.max(0, items.length - 1)) };
+    cx.notify();
+  }
+
+  pick(item, cx) {
+    const tok = this.token();
+    if (!tok || !item) return;
+    const next = tok.value.slice(0, tok.start) + item.insert + tok.value.slice(tok.cursor);
+    this.input.set_value(next);
+    const at = tok.start + item.insert.length;
+    this.input.set_selected_range({ start: at, end: at });
+    this.input.focus();
+    this.suggest = null;
+    cx?.notify();
+  }
+
+  async attach(cx) {
+    const paths = await pickFiles({ prompt: "Attach files", multiple: true }).catch(() => null);
+    if (!paths?.length) return;
+    this.attachments = [...new Set([...this.attachments, ...paths])];
+    cx.notify();
   }
 
   answer(key) {
@@ -164,19 +258,104 @@ export default class Chat extends View {
         .child("Answer in the terminal instead"));
   }
 
+  suggestions(t) {
+    const sg = this.suggest;
+    const head = sg.kind === "/" ? "Commands and skills" : "Files and folders";
+    return v_flex().absolute().bottom_full().left(20).right(20).mb(6).p(4).rounded(12)
+      .bg(t.popover).border_1().border_color(t.border).shadow_lg()
+      .child(div().px(8).pt(4).pb(2).text_size(11).text_color(t.dim).child(sg.loading ? "Loading…" : sg.items.length ? head : "Nothing matches"))
+      .children(sg.items.map((it, i) => h_flex().id(`chat-sg-${i}`).h(30).px(8).gap(10).items_center().rounded(8).text_size(13)
+        .when(i === sg.at, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer()
+        .on_mouse_down("left", (_e, cx) => { cx.stop_propagation(); this.pick(it, cx); })
+        .child(svg(sg.kind === "/" ? ICON("slash") : it.folder ? "mods/files/folder.svg" : "mods/files/file.svg").size(13).flex_none().text_color(t.dim))
+        .child(div().flex_none().max_w(260).truncate().text_color(t.foreground).child(it.label))
+        .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.dim).child(it.detail ?? ""))
+        .when(Boolean(it.source), el => el.child(div().flex_none().text_size(11).text_color(t.dim).child(it.source)))));
+  }
+
+  modelPicker(t) {
+    const models = this.adapter?.models ?? [];
+    const current = this.adapter?.modelName?.(this.tools.model) ?? null;
+    return v_flex().absolute().bottom_full().left(20).mb(6).w(240).p(4).rounded(12)
+      .bg(t.popover).border_1().border_color(t.border).shadow_lg()
+      .child(div().px(8).pt(4).pb(2).text_size(11).text_color(t.dim).child(current ? `Now: ${current}` : "Model"))
+      .children(models.map(m => h_flex().id(`chat-model-${m.id}`).h(34).px(8).gap(10).items_center().rounded(8)
+        .hover(s => s.bg(t.hover)).cursor_pointer()
+        .on_click((_e, cx) => { this.modelMenu = false; this.adapter.setModel(this.term, m.id); cx.notify(); })
+        .child(v_flex().flex_1().min_w(0)
+          .child(div().text_size(13).text_color(t.foreground).child(m.label))
+          .child(div().text_size(11).text_color(t.dim).child(m.detail)))
+        .when(Boolean(current) && current.toLowerCase().startsWith(m.label.toLowerCase()), el => el.child(svg(ICON("check")).size(13).text_color(t.accent)))));
+  }
+
+  chip(t, id, icon, label, onRemove) {
+    return h_flex().id(id).h(26).pl(8).pr(onRemove ? 4 : 8).gap(6).items_center().rounded(8).bg(t.hover).text_size(12).text_color(t.muted)
+      .child(svg(icon).size(12).flex_none())
+      .child(div().max_w(220).truncate().child(label))
+      .when(Boolean(onRemove), el => el.child(h_flex().id(`${id}-x`).size(18).items_center().justify_center().rounded(5)
+        .cursor_pointer().hover(s => s.bg(t.selected).text_color(t.foreground)).tooltip("Remove")
+        .on_click((_e, cx) => { onRemove(); cx.notify(); }).child(svg(ICON("x")).size(11))));
+  }
+
+  toolButton(t, id, icon, tip, onClick, label) {
+    return h_flex().id(id).h(28).px(label ? 8 : 0).when(!label, el => el.w(28)).gap(6).flex_none().items_center().justify_center()
+      .rounded(8).text_size(12).text_color(t.muted).cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground))
+      .tooltip(tip).on_click(onClick).child(svg(icon).size(14))
+      .when(Boolean(label), el => el.child(label));
+  }
+
   composer(t, live) {
-    return v_flex().w_full().max_w(760).mx_auto().px(20).pb(16).pt(8).flex_none()
-      .child(h_flex().w_full().items_end().gap(8).p(8).pl(12).rounded(14).border_1().border_color(t.border).bg(t.background)
-        .child(div().flex_1().min_w(0).py(4).text_size(13.5).child(Textarea.new(this.input).w_full()))
-        .child(h_flex().id("chat-send").size(30).flex_none().items_center().justify_center().rounded(9)
-          .bg(t.accent).text_color(t.accent_foreground ?? t.background).cursor_pointer().hover(s => s.opacity(0.85)).tooltip("Send")
-          .on_click((_e, cx) => this.send(cx))
-          .child(svg(ICON("arrow-up")).size(15))))
+    const name = p => p.split(/[\\/]/).pop();
+    const model = this.adapter?.modelName?.(this.tools.model) ?? "Model";
+    const chips = [
+      ...this.attachments.map((p, i) => this.chip(t, `chat-file-${i}`, /\.(png|jpe?g|gif|webp|bmp)$/i.test(p) ? ICON("image") : "mods/files/file.svg",
+        name(p), () => { this.attachments = this.attachments.filter(x => x !== p); })),
+      ...(this.images ? [this.chip(t, "chat-clip", ICON("image"), this.images === 1 ? "Pasted picture" : `${this.images} pasted pictures`, null)] : []),
+    ];
+    return v_flex().w_full().max_w(760).mx_auto().px(20).pb(16).pt(8).flex_none().relative()
+      .when(Boolean(this.suggest), el => el.child(this.suggestions(t)))
+      .when(this.modelMenu && !this.suggest, el => el.child(this.modelPicker(t)))
+      .child(v_flex().id("chat-box").w_full().gap(6).p(8).pl(12).rounded(14).border_1().border_color(t.border).bg(t.background)
+        // Arrows and Tab move in the / and @ lists; Escape closes them.
+        .on_key_down((e, cx) => {
+          const sg = this.suggest;
+          if (!sg?.items.length) { if (e.key === "escape" && this.modelMenu) { this.modelMenu = false; cx.notify(); } return; }
+          if (e.key === "down") sg.at = (sg.at + 1) % sg.items.length;
+          else if (e.key === "up") sg.at = (sg.at - 1 + sg.items.length) % sg.items.length;
+          else if (e.key === "tab") this.pick(sg.items[sg.at], cx);
+          else if (e.key === "escape") this.suggest = null;
+          else return;
+          cx.stop_propagation();
+          cx.notify();
+        })
+        .when(chips.length > 0, el => el.child(h_flex().flex_wrap().gap(6).children(chips)))
+        .child(div().w_full().py(2).text_size(13.5).child(Textarea.new(this.input).w_full()))
+        .child(h_flex().w_full().gap(2).items_center()
+          .child(this.toolButton(t, "chat-attach", ICON("paperclip"), "Attach files (or drop them here)", (_e, cx) => this.attach(cx)))
+          .child(this.toolButton(t, "chat-at", ICON("at-sign"), "Mention a file or folder", (_e, cx) => {
+            const v = this.input.value();
+            this.input.set_value(v + (v && !/\s$/.test(v) ? " @" : "@"));
+            this.input.focus();
+            this.updateSuggest(cx);
+          }))
+          .child(this.toolButton(t, "chat-slash", ICON("slash"), "Commands and skills", (_e, cx) => {
+            if (!this.input.value().startsWith("/")) this.input.set_value("/" + this.input.value());
+            this.input.set_selected_range({ start: 1, end: 1 });
+            this.input.focus();
+            this.updateSuggest(cx);
+          }))
+          .when(Boolean(this.adapter?.models), el => el.child(this.toolButton(t, "chat-model", ICON("sparkles"), "Change the model",
+            (_e, cx) => { this.modelMenu = !this.modelMenu; this.suggest = null; cx.notify(); }, model)))
+          .child(div().flex_1())
+          .child(h_flex().id("chat-send").size(30).flex_none().items_center().justify_center().rounded(9)
+            .bg(t.accent).text_color(t.accent_foreground ?? t.background).cursor_pointer().hover(s => s.opacity(0.85)).tooltip("Send")
+            .on_click((_e, cx) => this.send(cx))
+            .child(svg(ICON("arrow-up")).size(15)))))
       .child(h_flex().pt(6).px(4).gap(6).text_size(11.5).text_color(t.dim)
         .when(live, el => el.child(svg("mods/workspace-chrome/spinner.svg").size(10).text_color(t.working).spin(900)).child("Working"))
         .when(!live, el => el.child(this.agent()?.status === "blocked" ? "Waiting for you" : "Ready"))
         .child(div().flex_1())
-        .child("Sent to the terminal as typed"));
+        .child("/ commands and skills · @ files · paste or drop pictures"));
   }
 
   empty(t, text, sub) {
@@ -191,7 +370,10 @@ export default class Chat extends View {
     this.follow(cx);
     const a = this.agent();
     const live = a?.status === "working";
-    const shell = v_flex().size_full().min_h(0).bg(t.background);
+    // Its own 1 px border with the 11 px corners the layout cuts: the card a terminal pane is.
+    const shell = v_flex().size_full().min_h(0).bg(t.background).rounded(11).border_1().border_color(t.border).overflow_hidden()
+      // Files dropped anywhere on the chat are attached to the next message.
+      .on_drop((e, cx) => { this.attachments = [...new Set([...this.attachments, ...(e.paths ?? [])])]; cx.notify(); });
     if (!this.term) return shell.child(this.empty(t, "No terminal in focus", "Pick a tab with an agent."));
     if (this.error) return shell.child(this.empty(t, this.error, "The terminal view still works: press Chat again."));
     if (this.loading) return shell.child(this.empty(t, "Reading the conversation…"));

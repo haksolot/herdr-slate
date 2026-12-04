@@ -1,7 +1,7 @@
 // Claude Code: the session running in a terminal, read from the transcript it writes as it goes
 // (~/.claude/projects/<folder>/<session>.jsonl, one JSON record per line), with `hc file read`.
 
-import { hc, home, terminals } from "herdr";
+import { exec, hc, home, run, terminals } from "herdr";
 import { readdir, readFile, exists } from "fs/promises";
 
 const join = (...p) => p.join("/").replace(/\\/g, "/");
@@ -30,6 +30,43 @@ async function sessions() {
   return out;
 }
 
+// The front matter of a skill or command file: the name: and description: lines between ---.
+function frontMatter(text) {
+  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+  const out = {};
+  if (!m) return out;
+  for (const line of m[1].split(/\r?\n/)) {
+    const kv = /^([a-zA-Z_-]+):\s*(.*)$/.exec(line);
+    if (kv) out[kv[1]] = kv[2].replace(/^["']|["']$/g, "");
+  }
+  return out;
+}
+
+// Skills (<dir>/<name>/SKILL.md) and commands (<dir>/<name>.md) under a .claude folder.
+async function slashFrom(base, source) {
+  const out = [];
+  for (const name of await readdir(join(base, "skills")).catch(() => [])) {
+    const text = await readFile(join(base, "skills", name, "SKILL.md"), "utf8").catch(() => null);
+    if (text === null) continue;
+    const fm = frontMatter(text);
+    out.push({ name: fm.name || name.replace(/@$/, ""), detail: fm.description || "", source });
+  }
+  for (const file of await readdir(join(base, "commands")).catch(() => [])) {
+    if (!file.endsWith(".md")) continue;
+    const fm = frontMatter(await readFile(join(base, "commands", file), "utf8").catch(() => ""));
+    out.push({ name: file.slice(0, -3), detail: fm.description || "", source });
+  }
+  return out;
+}
+
+// Claude Code's own commands that make sense from a chat.
+const BUILT_IN = [
+  ["clear", "Start a new conversation"], ["compact", "Summarize the conversation to free context"],
+  ["context", "Show how much context is used"], ["cost", "Show this session's cost"],
+  ["model", "Change the model"], ["review", "Review a pull request"], ["init", "Write a CLAUDE.md for this project"],
+  ["memory", "Edit memory files"], ["resume", "Resume an earlier conversation"], ["help", "Claude Code's help"],
+];
+
 // What a tool call did, in a few words.
 function summary(name, input = {}) {
   const base = p => String(p ?? "").split(/[\\/]/).pop();
@@ -55,6 +92,67 @@ function resultText(content) {
 export const claude = {
   id: "claude",
   label: "Claude Code",
+
+  // Models /model accepts by alias.
+  models: [
+    { id: "default", label: "Default", detail: "The account's recommended model" },
+    { id: "opus", label: "Opus", detail: "Most capable" },
+    { id: "sonnet", label: "Sonnet", detail: "Fast and capable" },
+    { id: "haiku", label: "Haiku", detail: "Fastest" },
+  ],
+
+  // "claude-opus-5-5" -> "Opus 5.5".
+  modelName(id) {
+    const m = /claude-([a-z]+)-(\d+)(?:-(\d+))?/.exec(id ?? "");
+    if (!m) return id ?? null;
+    return `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] && m[3].length < 3 ? "." + m[3] : ""}`;
+  },
+
+  setModel(terminal, id) {
+    return hc(["send", terminal, `/model ${id}`]);
+  },
+
+  // Slash commands: Claude Code's own, then skills and commands (personal, then the project's).
+  async commands(cwd) {
+    const found = [
+      ...BUILT_IN.map(([name, detail]) => ({ name, detail, source: "Claude Code" })),
+      ...await slashFrom(join(home(), ".claude"), "Personal"),
+      ...(cwd ? await slashFrom(join(cwd, ".claude"), "Project") : []),
+    ];
+    const seen = new Set();
+    return found.filter(c => !seen.has(c.name) && seen.add(c.name));
+  },
+
+  // Files and folders under the session's folder, for @ mentions: git's list when it's a repo.
+  async files(cwd) {
+    if (!cwd) return [];
+    let list = [];
+    try {
+      const r = await exec("git", ["ls-files", "--cached", "--others", "--exclude-standard"], { cwd, timeout: 8000 });
+      if (r.code === 0) list = r.stdout.split("\n").map(l => l.trim()).filter(Boolean).slice(0, 20000);
+    } catch { /* not a repo, or no git */ }
+    if (!list.length) {
+      const names = await readdir(cwd, { withFileTypes: true }).catch(() => []);
+      return names.filter(d => !d.name.startsWith(".")).map(d => d.isDirectory() ? d.name + "/" : d.name);
+    }
+    const folders = new Set();
+    for (const f of list) {
+      const parts = f.split("/");
+      for (let i = 1; i < parts.length; i++) folders.add(parts.slice(0, i).join("/") + "/");
+    }
+    return [...folders, ...list];
+  },
+
+  // A picture in the clipboard: Claude Code reads it on Ctrl+V and keeps it for the next message.
+  pasteImage(terminal) {
+    run("terminal.send_key", { keys: "ctrl-v", terminal });
+  },
+
+  // Files attached to a message: their paths, which Claude Code reads (pictures included).
+  withFiles(text, paths) {
+    if (!paths.length) return text;
+    return [text, ...paths.map(p => `@${p.includes(" ") ? `"${p}"` : p}`)].filter(Boolean).join(" ");
+  },
 
   matches(info) {
     const app = (info?.app ?? "").toLowerCase();
@@ -91,7 +189,7 @@ export const claude = {
       }
     }
     if (!path) return { error: "Claude Code hasn't written this session's transcript yet." };
-    return { path, folder: path.replace(/\/[^/]+$/, ""), session: mine.sessionId };
+    return { path, folder: path.replace(/\/[^/]+$/, ""), session: mine.sessionId, cwd: mine.cwd };
   },
 
   // New lines after line `offset` (-1: the last 600). Returns { next, lines, fresh }.
@@ -145,6 +243,7 @@ export const claude = {
           }
         }
       } else if (rec.type === "assistant" && Array.isArray(content)) {
+        if (rec.message?.model && !rec.message.model.startsWith("<")) tools.model = rec.message.model;
         for (const c of content) {
           if (c.type === "text" && c.text?.trim()) {
             const last = messages[messages.length - 1];
