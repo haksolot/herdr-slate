@@ -505,7 +505,15 @@
                       "focus_lone": false,
                       "veil": 0.25,
                       "gap": 1,
-                      "lone": true
+                      "lone": true,
+                      "header": {
+                        "content": {
+                          "mod": "slate-pane"
+                        },
+                        "height": 30,
+                        "position": "top",
+                        "reveal": "hover"
+                      }
                     }
                   },
                   "background": "border"
