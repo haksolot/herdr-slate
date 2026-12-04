@@ -235,6 +235,104 @@
       "label": "Slate sub-agent bar",
       "description": "A sub-agent clicked in the sidebar opens with Slate's bar. Off: Herdr's peek.",
       "default": true
+    },
+    "chat_font": {
+      "kind": "choice",
+      "label": "Chat font",
+      "description": "The chat view's text. Code is always in the terminal's font.",
+      "default": "ui",
+      "choices": [
+        {
+          "value": "ui",
+          "label": "Interface"
+        },
+        {
+          "value": "terminal",
+          "label": "Terminal"
+        },
+        {
+          "value": "serif",
+          "label": "Serif"
+        }
+      ]
+    },
+    "chat_size": {
+      "kind": "choice",
+      "label": "Chat text size",
+      "description": "The size of messages in the chat view.",
+      "default": "14",
+      "choices": [
+        {
+          "value": "12",
+          "label": "12"
+        },
+        {
+          "value": "13",
+          "label": "13"
+        },
+        {
+          "value": "14",
+          "label": "14"
+        },
+        {
+          "value": "15",
+          "label": "15"
+        },
+        {
+          "value": "16",
+          "label": "16"
+        },
+        {
+          "value": "18",
+          "label": "18"
+        }
+      ]
+    },
+    "chat_width": {
+      "kind": "choice",
+      "label": "Chat width",
+      "description": "How wide the conversation runs in the chat view.",
+      "default": "normal",
+      "choices": [
+        {
+          "value": "narrow",
+          "label": "Narrow"
+        },
+        {
+          "value": "normal",
+          "label": "Normal"
+        },
+        {
+          "value": "wide",
+          "label": "Wide"
+        },
+        {
+          "value": "full",
+          "label": "Full"
+        }
+      ]
+    },
+    "chat_tools": {
+      "kind": "choice",
+      "label": "Tool calls in the chat",
+      "description": "Show the agent's tool calls between its messages, or only the messages.",
+      "default": "show",
+      "choices": [
+        {
+          "value": "show",
+          "label": "Show"
+        },
+        {
+          "value": "hide",
+          "label": "Hide"
+        }
+      ]
+    },
+    "chat_line_numbers": {
+      "kind": "switch",
+      "label": "Line numbers in chat code",
+      "description": "Number the lines of code blocks in the chat view.",
+      "default": false
     }
   },
   "type": "row",

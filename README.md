@@ -30,6 +30,17 @@ helpers, four switches turn Slate's own pieces off, back to Herdr's:
 - **Slate + menu**: off, Herdr's + menu.
 - **Slate sub-agent bar**: off, Herdr's peek.
 
+The chat view has its own:
+
+- **Chat font**: Interface, Terminal or Serif. Code is always in the terminal's font.
+- **Chat text size** and **Chat width** (narrow to full).
+- **Tool calls in the chat**: show them between the messages, or only the messages.
+- **Line numbers in chat code**.
+
+In the chat, fenced code is a read-only editor in the terminal's font, colored from the
+terminal theme's palette, with a Copy button. Tables are a grid with a tinted header and striped
+rows. A file name in inline code (`src/main.js`, `main.js:12`) is colored; a click copies it.
+
 ## What the chat view reads and runs
 
 `slate-chat` reads two things on this computer, and sends nothing anywhere:

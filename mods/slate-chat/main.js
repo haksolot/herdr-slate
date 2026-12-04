@@ -6,12 +6,27 @@
 // slate-tabs' Chat button swaps the layout's `main` block (the terminals) for this `chat` block.
 
 import { View, div, svg } from "gpui-kit";
-import { h_flex, v_flex, ScrollHandle, TextView, TextareaState, Textarea } from "gpui-base";
-import { agents, checking, focused, hc, pickFiles, run, shared, theme, watchFolder } from "herdr";
+import { h_flex, v_flex, Editor, EditorState, ScrollHandle, TextView, TextareaState, Textarea } from "gpui-base";
+import { agents, checking, focused, hc, layoutOptions, pickFiles, run, settings, shared, theme, watchFolder } from "herdr";
+import { blocks, language, linkFiles } from "./markdown.js";
 import { adapterFor, screenPrompt } from "./adapters/index.js";
 
 const KEEP = 400; // messages kept in view
 const ICON = name => `mods/slate-chat/icons/${name}.svg`;
+const EDITORS = 60; // code blocks drawn in an editor, the latest ones; older ones are plain
+const CODE_LINES = 24; // a taller block scrolls inside
+
+// The chat's look, from the layout's options (Settings > Look) and the app's fonts.
+function look() {
+  const o = layoutOptions() ?? {}, s = settings() ?? {};
+  const mono = s.font_family ?? s.font ?? "monospace";
+  const size = Number(o.chat_size ?? 14) || 14;
+  const font = o.chat_font === "terminal" ? mono : o.chat_font === "serif" ? "Georgia" : (s.ui_font_family ?? s.ui_font ?? null);
+  const width = { narrow: 640, normal: 760, wide: 960, full: null }[o.chat_width ?? "normal"] ?? 760;
+  const codeSize = Math.max(11, size - 1.5);
+  return { font, size, line: Math.round(size * 1.55), width, mono, codeSize, codeLine: codeSize * 1.78, // the editor's own line spacing, measured
+    lineNumbers: o.chat_line_numbers === true, tools: o.chat_tools ?? "show" };
+}
 
 export default class Chat extends View {
   init(_props, cx) {
@@ -29,6 +44,9 @@ export default class Chat extends View {
     });
     this.reset(null);
     this.gen = 0;
+    this.editors = new Map(); // code block id -> EditorState
+    this.wanted = [];
+    this.copied = null;
     if (checking()) return;
     // Questions on screen: checked while the agent waits for you.
     cx.timer.every(1500, async cx => {
@@ -230,10 +248,116 @@ export default class Chat extends View {
 
   // ----- drawing -----
 
+  // ----- rich text: prose, code, tables -----
+
+  // A message's parts, cut once per text.
+  parts(m) {
+    if (m.parts?.text !== m.text) m.parts = { text: m.text, list: blocks(m.text) };
+    return m.parts.list;
+  }
+
+  rich(t, L, m, id) {
+    const list = this.parts(m);
+    if (list.length === 1 && list[0].kind === "md") return this.prose(t, L, list[0].text, id);
+    return v_flex().w_full().gap(10).children(list.map((b, j) =>
+      b.kind === "code" ? this.code(t, L, b, `${id}-${j}`)
+        : b.kind === "table" ? this.table(t, L, b, `${id}-${j}`)
+          : this.prose(t, L, b.text, `${id}-${j}`)));
+  }
+
+  // A file name in inline code is a slate-file: link: clicking copies its path.
+  links(view) {
+    return view.on_link_click((url, cx) => {
+      if (url.startsWith("slate-file:")) { cx.write_to_clipboard(decodeURIComponent(url.slice(11))); this.flash("path", cx); }
+      else cx.open_url(url);
+    });
+  }
+
+  prose(t, L, md, id) {
+    return this.links(TextView.markdown(`${id}-${md.length}`, linkFiles(md)).selectable());
+  }
+
+  flash(what, cx) {
+    this.copied = what;
+    cx.notify();
+    cx.timer.after(1400, cx => { if (this.copied === what) { this.copied = null; cx.notify(); } });
+  }
+
+  syntax(t) {
+    return { keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1,
+      constant: t.ansi6, boolean: t.ansi6, operator: t.muted, punctuation: t.muted, variable: t.foreground, "string.escape": t.ansi6 };
+  }
+
+  // Fenced code: a read-only editor in the terminal's font, colored from the terminal's palette.
+  code(t, L, b, id) {
+    const lines = b.code.split("\n").length;
+    const sig = `${id}|${b.code.length}|${L.mono}|${L.codeSize}|${L.lineNumbers}|${t.ansi5}|${t.background}`;
+    this.wanted.push({ sig, b });
+    const state = this.editors.get(sig);
+    const height = Math.min(lines, CODE_LINES) * L.codeLine + 16;
+    const copyId = `copy-${id}`;
+    return v_flex().w_full().rounded(10).border_1().border_color(t.border).bg(t.surface).overflow_hidden()
+      .child(h_flex().h(30).pl(12).pr(6).gap(8).items_center().border_b_1().border_color(t.border)
+        .child(div().text_size(11.5).font_family(L.mono).text_color(t.dim).child(b.lang || "text"))
+        .child(div().flex_1())
+        .child(h_flex().id(copyId).h(22).px(7).gap(5).items_center().rounded(6).text_size(11.5).text_color(t.muted)
+          .cursor_pointer().hover(s => s.bg(t.hover).text_color(t.foreground))
+          .on_click((_e, cx) => { cx.write_to_clipboard(b.code); this.flash(copyId, cx); })
+          .child(svg(ICON(this.copied === copyId ? "check" : "copy")).size(12))
+          .child(this.copied === copyId ? "Copied" : "Copy")))
+      .child(state
+        ? div().w_full().h(height).py(8).child(Editor.new(state).font_family(L.mono).text_size(L.codeSize).size_full())
+        : div().w_full().px(12).py(8).max_h(height).overflow_hidden().font_family(L.mono).text_size(L.codeSize)
+          .line_height(`${L.codeLine}px`).text_color(t.foreground).child(b.code));
+  }
+
+  // Editors are made out of render, for the latest code blocks; the rest are let go.
+  makeEditors(cx) {
+    const want = this.wanted.slice(-EDITORS);
+    this.wanted = [];
+    const keep = new Set(want.map(w => w.sig));
+    for (const [sig, st] of this.editors) if (!keep.has(sig)) { st.release(); this.editors.delete(sig); }
+    const missing = want.filter(w => !this.editors.has(w.sig));
+    if (!missing.length || this.making) return;
+    this.making = true;
+    cx.timer.after(0, cx => {
+      this.making = false;
+      const t = theme(), L = look();
+      for (const { sig, b } of missing.slice(0, 12)) {
+        if (this.editors.has(sig)) continue;
+        this.editors.set(sig, EditorState.new({ language: language(b.lang), value: b.code, readonly: true,
+          line_numbers: L.lineNumbers, folding: false, soft_wrap: false, font_family: L.mono, font_size: L.codeSize,
+          syntax: this.syntax(t) }));
+        // The caret starts at the end, which scrolls the block to its last lines.
+        this.editors.get(sig).set_selected_range({ start: 0, end: 0 });
+      }
+      cx.notify();
+    });
+  }
+
+  // A table: a header tinted with the accent, then rows striped, cells as Markdown.
+  table(t, L, b, id) {
+    const n = b.head.length;
+    const cell = (text, c, r, head) => div().flex_1().min_w(0).px(12).py(7)
+      .when(c < n - 1, el => el.border_r_1().border_color(head ? t.accent + "33" : t.border))
+      .when(b.align[c] === "right", el => el.text_right())
+      .when(head, el => el.font_semibold().text_color(t.foreground))
+      .child(this.links(TextView.markdown(`${id}-${r}-${c}-${text.length}`, linkFiles(text))));
+    return v_flex().w_full().rounded(10).border_1().border_color(t.border).overflow_hidden().text_size(L.size - 1)
+      .child(h_flex().w_full().bg(t.accent + "1a").border_b_1().border_color(t.accent + "40")
+        .children(b.head.map((h, c) => cell(h, c, "h", true))))
+      .children(b.rows.map((row, r) => h_flex().w_full()
+        .when(r % 2 === 1, el => el.bg(t.hover))
+        .when(r < b.rows.length - 1, el => el.border_b_1().border_color(t.border))
+        .children(row.map((v, c) => cell(v, c, r, false)))));
+  }
+
   user(t, m, i) {
+    const L = this.L;
     return h_flex().w_full().justify_end().child(
-      div().max_w(560).px(14).py(9).rounded(14).bg(t.selected).text_color(t.foreground).text_size(13.5).line_height("20px")
-        .child(TextView.markdown(`chat-u-${m.key}`, m.text).selectable()));
+      div().max_w(Math.round((L.width ?? 900) * 0.75)).px(14).py(9).rounded(14).bg(t.selected).text_color(t.foreground)
+        .text_size(L.size).line_height(`${L.line}px`)
+        .child(this.rich(t, L, m, `chat-u-${m.key}`)));
   }
 
   // Yours, on its way: the same bubble, lighter, with a word under it.
@@ -250,8 +374,9 @@ export default class Chat extends View {
   }
 
   assistant(t, m, i) {
-    return div().w_full().text_color(t.foreground).text_size(13.5).line_height("21px")
-      .child(TextView.markdown(`chat-a-${m.key}-${m.text.length}`, m.text).selectable());
+    const L = this.L;
+    return div().w_full().text_color(t.foreground).text_size(L.size).line_height(`${L.line}px`)
+      .child(this.rich(t, L, m, `chat-a-${m.key}`));
   }
 
   tool(t, m, i, live) {
@@ -352,7 +477,8 @@ export default class Chat extends View {
         name(p), () => { this.attachments = this.attachments.filter(x => x !== p); })),
       ...(this.images ? [this.chip(t, "chat-clip", ICON("image"), this.images === 1 ? "Pasted picture" : `${this.images} pasted pictures`, null)] : []),
     ];
-    return v_flex().w_full().max_w(760).mx_auto().px(20).pb(16).pt(8).flex_none().relative()
+    const L = this.L ?? look();
+    return v_flex().w_full().when(Boolean(L.width), el => el.max_w(L.width + 40)).mx_auto().px(20).pb(16).pt(8).flex_none().relative()
       .when(Boolean(this.suggest), el => el.child(this.suggestions(t)))
       .when(this.modelMenu && !this.suggest, el => el.child(this.modelPicker(t)))
       .child(v_flex().id("chat-box").w_full().gap(6).p(8).pl(12).rounded(14).border_1().border_color(t.border).bg(t.background)
@@ -414,8 +540,13 @@ export default class Chat extends View {
     if (opened !== this.opened) { this.opened = opened; this.toEnd = 16; }
     const a = this.agent();
     const live = a?.status === "working";
+    const L = this.L = look();
+    // A new size or width moves everything: back to the end, as on opening.
+    const lookSig = JSON.stringify(L);
+    if (this.lookSig && lookSig !== this.lookSig) this.toEnd = 16;
+    this.lookSig = lookSig;
     // Its own 1 px border with the 11 px corners the layout cuts: the card a terminal pane is.
-    const shell = v_flex().size_full().min_h(0).bg(t.background).rounded(11).border_1().border_color(t.border).overflow_hidden()
+    const shell = v_flex().size_full().min_h(0).bg(t.background).when(Boolean(L.font), el => el.font_family(L.font)).rounded(11).border_1().border_color(t.border).overflow_hidden()
       // Files dropped anywhere on the chat are attached to the next message.
       .on_drop((e, cx) => { this.attachments = [...new Set([...this.attachments, ...(e.paths ?? [])])]; cx.notify(); });
     if (!this.term) return shell.child(this.empty(t, "No terminal in focus", "Pick a tab with an agent."));
@@ -426,8 +557,11 @@ export default class Chat extends View {
     // picture) leaves an earlier one without its end.
     let lastText = -1;
     this.messages.forEach((m, i) => { if (m.kind !== "tool") lastText = i; });
-    const rows = this.messages.map((m, i) => m.kind === "user" ? this.user(t, m, i)
+    this.wanted = [];
+    const shownMessages = L.tools === "hide" ? this.messages.filter(m => m.kind !== "tool") : this.messages;
+    const rows = shownMessages.map((m, i) => m.kind === "user" ? this.user(t, m, i)
       : m.kind === "assistant" ? this.assistant(t, m, i) : this.tool(t, m, i, live && i > lastText));
+    this.makeEditors(cx);
     this.pending.forEach((p, i) => rows.push(this.pendingRow(t, p, i)));
     if (this.prompt && a?.status === "blocked") rows.push(this.promptCard(t));
     if ((this.stick || this.toEnd > 0) && rows.length) {
@@ -441,7 +575,7 @@ export default class Chat extends View {
         // Rows are the scroll area's direct children, so scroll_to_item can reach the last one.
         .child(v_flex().id("chat-scroll").size_full().px(20).pt(20).pb(8).gap(12).overflow_y_scroll().track_scroll(this.scroll)
           .when(rows.length === 0, el => el.child(this.empty(t, "No messages yet", "Write below: it goes to the agent's terminal.")))
-          .children(rows.map(r => div().w_full().max_w(760).mx_auto().flex_none().child(r)))))
+          .children(rows.map(r => div().w_full().when(Boolean(L.width), el => el.max_w(L.width)).mx_auto().flex_none().child(r)))))
       .child(this.composer(t, live));
   }
 }
