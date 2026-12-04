@@ -11,7 +11,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { exists, readdir, readFile } from "fs/promises";
-import { appHome, commands, layouts, keys, run, theme, themes, settings, props, closeOverlay, openOverlay, shared, window as win } from "herdr";
+import { appHome, commands, layouts, keys, run, theme, themes, settings, props, closeOverlay, openOverlay, shared, setShared, window as win } from "herdr";
 
 // The list keeps one height while you move: rows and group titles have fixed
 // heights, and the window shows as many as fit in LIST_H.
@@ -278,6 +278,11 @@ function fuzzy(q, text) {
 
 export default class Palette extends View {
   init(_props, cx) {
+    // "I'm open": a heartbeat slate-tabs reads to close this one instead of stacking another.
+    // A dialog closed by a click beside it runs no code, so a stale beat (>1 s) means closed.
+    const beat = () => setShared("slate.palette", { id: props()?.overlay, at: Date.now() });
+    beat();
+    cx.timer.every(300, () => beat());
     this.query = "";
     this.input = InputState.new({ placeholder: "Type a command…" });
     this.input.on("change", (_e, cx) => { this.query = this.input.value(); this.at = 0; cx.notify(); });
@@ -299,6 +304,7 @@ export default class Palette extends View {
   }
 
   close() {
+    setShared("slate.palette", null);
     closeOverlay(props().overlay);
   }
 

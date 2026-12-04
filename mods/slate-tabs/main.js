@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { Button, h_flex, Scrollbar, ScrollHandle } from "gpui-base";
-import { spaces, panes, checking, run, openOverlay, theme, window, shared, setShared, layout, settings, home, nextCommand } from "herdr";
+import { spaces, panes, checking, run, openOverlay, theme, window, shared, setShared, layout, settings, home, nextCommand, closeOverlay } from "herdr";
 
 // "~/Documents/Projects/x" for a tab's tooltip.
 function place(cwd) {
@@ -65,7 +65,13 @@ export default class Tabs extends View {
     if (!checking()) cx.spawn(async () => {
       for (;;) {
         const command = await nextCommand();
-        if (command === "palette") openOverlay({ mod: "slate-palette", kind: "dialog", width: 620, height: 408 });
+        if (command !== "palette") continue;
+        // Pressed again while open: close it (the dialog doesn't see the key, the binding does).
+        const open = shared("slate.palette");
+        if (open?.id && Date.now() - open.at < 1000) {
+          setShared("slate.palette", null);
+          closeOverlay(open.id);
+        } else openOverlay({ mod: "slate-palette", kind: "dialog", width: 620, height: 408 });
       }
     });
     this.scroll = ScrollHandle.new();
