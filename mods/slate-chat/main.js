@@ -17,6 +17,14 @@ const EDITORS = 60; // code blocks drawn in an editor, the latest ones; older on
 const CODE_LINES = 24; // a taller block scrolls inside
 
 // The chat's look, from the layout's options (Settings > Look) and the app's fonts.
+// a over b by share (0..1), both #rrggbb: the text color eased toward the background.
+function mix(a, b, share) {
+  const p = h => [1, 3, 5].map(i => parseInt(String(h).slice(i, i + 2), 16));
+  const x = p(a), y = p(b);
+  if (x.some(isNaN) || y.some(isNaN)) return a;
+  return "#" + x.map((v, i) => Math.round(v * share + y[i] * (1 - share)).toString(16).padStart(2, "0")).join("");
+}
+
 function look() {
   const o = layoutOptions() ?? {}, s = settings() ?? {};
   const mono = s.font_family ?? s.font ?? "monospace";
@@ -24,7 +32,11 @@ function look() {
   const font = o.chat_font === "terminal" ? mono : o.chat_font === "serif" ? "Georgia" : (s.ui_font_family ?? s.ui_font ?? null);
   const width = { narrow: 640, normal: 760, wide: 960, full: null }[o.chat_width ?? "normal"] ?? 760;
   const codeSize = Math.max(11, size - 1.5);
-  return { font, size, line: Math.round(size * 1.55), width, mono, codeSize, codeLine: codeSize * 1.78, // the editor's own line spacing, measured
+  // Spacing: line height, room between messages and between a message's parts, bubble padding.
+  const room = { compact: [1.45, 10, 8, 7], comfortable: [1.65, 20, 12, 10], airy: [1.85, 30, 16, 13] }[o.chat_spacing ?? "comfortable"]
+    ?? [1.65, 20, 12, 10];
+  return { font, size, line: Math.round(size * room[0]), gap: room[1], partGap: room[2], bubbleY: room[3],
+    soft: (o.chat_contrast ?? "soft") === "soft", width, mono, codeSize, codeLine: codeSize * 1.78, // the editor's own line spacing, measured
     lineNumbers: o.chat_line_numbers === true, tools: o.chat_tools ?? "show" };
 }
 
@@ -259,7 +271,7 @@ export default class Chat extends View {
   rich(t, L, m, id) {
     const list = this.parts(m);
     if (list.length === 1 && list[0].kind === "md") return this.prose(t, L, list[0].text, id);
-    return v_flex().w_full().gap(10).children(list.map((b, j) =>
+    return v_flex().w_full().gap(L.partGap).children(list.map((b, j) =>
       b.kind === "code" ? this.code(t, L, b, `${id}-${j}`)
         : b.kind === "table" ? this.table(t, L, b, `${id}-${j}`)
           : this.prose(t, L, b.text, `${id}-${j}`)));
@@ -352,10 +364,15 @@ export default class Chat extends View {
         .children(row.map((v, c) => cell(v, c, r, false)))));
   }
 
+  // The text's color: the theme's, or eased 12% toward the background to read longer.
+  ink(t) {
+    return this.L?.soft ? mix(t.foreground, t.background, 0.88) : t.foreground;
+  }
+
   user(t, m, i) {
     const L = this.L;
     return h_flex().w_full().justify_end().child(
-      div().max_w(Math.round((L.width ?? 900) * 0.75)).px(14).py(9).rounded(14).bg(t.selected).text_color(t.foreground)
+      div().max_w(Math.round((L.width ?? 900) * 0.75)).px(L.bubbleY + 5).py(L.bubbleY).rounded(14).bg(t.selected).text_color(this.ink(t))
         .text_size(L.size).line_height(`${L.line}px`)
         .child(this.rich(t, L, m, `chat-u-${m.key}`)));
   }
@@ -375,7 +392,7 @@ export default class Chat extends View {
 
   assistant(t, m, i) {
     const L = this.L;
-    return div().w_full().text_color(t.foreground).text_size(L.size).line_height(`${L.line}px`)
+    return div().w_full().text_color(this.ink(t)).text_size(L.size).line_height(`${L.line}px`)
       .child(this.rich(t, L, m, `chat-a-${m.key}`));
   }
 
@@ -573,7 +590,7 @@ export default class Chat extends View {
     return shell
       .child(div().flex_1().min_h(0).relative()
         // Rows are the scroll area's direct children, so scroll_to_item can reach the last one.
-        .child(v_flex().id("chat-scroll").size_full().px(20).pt(20).pb(8).gap(12).overflow_y_scroll().track_scroll(this.scroll)
+        .child(v_flex().id("chat-scroll").size_full().px(20).pt(24).pb(12).gap(L.gap).overflow_y_scroll().track_scroll(this.scroll)
           .when(rows.length === 0, el => el.child(this.empty(t, "No messages yet", "Write below: it goes to the agent's terminal.")))
           .children(rows.map(r => div().w_full().when(Boolean(L.width), el => el.max_w(L.width)).mx_auto().flex_none().child(r)))))
       .child(this.composer(t, live));

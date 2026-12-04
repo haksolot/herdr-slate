@@ -34,6 +34,8 @@ The chat view has its own:
 
 - **Chat font**: Interface, Terminal or Serif. Code is always in the terminal's font.
 - **Chat text size** and **Chat width** (narrow to full).
+- **Chat spacing**: Compact, Comfortable or Airy: line height, room between messages, bubble padding.
+- **Chat text contrast**: Soft eases the text toward the background for long reads; Sharp keeps the theme's.
 - **Tool calls in the chat**: show them between the messages, or only the messages.
 - **Line numbers in chat code**.
 

@@ -288,6 +288,42 @@
         }
       ]
     },
+    "chat_spacing": {
+      "kind": "choice",
+      "label": "Chat spacing",
+      "description": "Room between lines and between messages in the chat view.",
+      "default": "comfortable",
+      "choices": [
+        {
+          "value": "compact",
+          "label": "Compact"
+        },
+        {
+          "value": "comfortable",
+          "label": "Comfortable"
+        },
+        {
+          "value": "airy",
+          "label": "Airy"
+        }
+      ]
+    },
+    "chat_contrast": {
+      "kind": "choice",
+      "label": "Chat text contrast",
+      "description": "Soft eases the text toward the background, easier on the eyes over long reads.",
+      "default": "soft",
+      "choices": [
+        {
+          "value": "soft",
+          "label": "Soft"
+        },
+        {
+          "value": "sharp",
+          "label": "Sharp"
+        }
+      ]
+    },
     "chat_width": {
       "kind": "choice",
       "label": "Chat width",
