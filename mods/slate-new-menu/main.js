@@ -1,5 +1,5 @@
 import { View, div, svg, image } from "gpui-kit";
-import { h_flex, v_flex } from "gpui-base";
+import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { theme, spaces, panes, knownAgents, run, openOverlay, closeOverlay, props, window, keys, shared, setShared } from "herdr";
 
 // The last agents each machine reported, shown at once while knownAgents() checks again.
@@ -62,6 +62,7 @@ export default class NewMenu extends View {
     const machine = spaces().find(s => s.active)?.machine;
     const where = machine ?? "";
     this.agents = shared(KNOWN)?.[where] ?? [];
+    this.scroll = ScrollHandle.new();
     this.handle = cx.focus_handle();
     this.handle.focus();
     cx.spawn(async cx => {
@@ -80,6 +81,14 @@ export default class NewMenu extends View {
       .on_click(() => { if (enabled) { closeOverlay(props().overlay); action(); } })
       .child(icon).child(div().flex_1().child(name)).child(div().text_size(11).text_color(t.dim).child(hint));
   }
+  // A pill thumb on the list's right edge, shown only when the list overflows.
+  thumb(t) {
+    const view = this.scroll.viewport_size().height, content = this.scroll.content_size().height;
+    if (!view || content <= view + 1) return div();
+    const h = Math.max(24, view * view / content);
+    const top = (view - h) * Math.min(1, this.scroll.offset().y / (content - view));
+    return div().absolute().right(1).top(top).w(4).h(h).rounded_full().bg(t.border);
+  }
   render() {
     const t = theme();
     const space = spaces().find(s => s.active);
@@ -97,10 +106,15 @@ export default class NewMenu extends View {
       })
       .child(this.row("terminal", svg("icons/shell.svg").size(14), "Terminal", () => run("tab.new", { space: space?.id }), shortcut("tab.new")))
       .child(div().px(9).pt(8).pb(4).text_size(11).text_color(t.dim).child("Start an agent"))
-      .child(v_flex().flex_1().min_h(0).pr(6).overflow_y_scrollbar().mode("scrolling")
+      // GPUI's own bar is square: a scroll area without one, and a rounded thumb drawn beside it.
+      .child(div().flex_1().min_h(0).relative()
+      .child(this.thumb(t))
+      .child(v_flex().id("new-menu-agents").size_full().pr(8).overflow_y_scroll().track_scroll(this.scroll)
+        .on_scroll_wheel((_e, cx) => cx.notify())
+        .on_size_change((_size, cx) => cx.notify())
         .children(choices.map((a, i) => this.row(a.key, a.tint ? svg(a.icon).size(14).text_color(t.foreground) : image(a.icon).size(14), a.name,
           () => startAgent(a), a.installed ? (i < 9 ? String(i + 1) : "") : "not installed", a.installed)))
-        .when(this.failed || this.agents.length === 0, el => el.child(div().px(9).py(6).text_color(t.dim).child(this.failed ? "Could not check installed agents" : "Checking installed agents…"))))
+        .when(this.failed || this.agents.length === 0, el => el.child(div().px(9).py(6).text_color(t.dim).child(this.failed ? "Could not check installed agents" : "Checking installed agents…")))))
       .child(div().h(1).mx(4).my(5).bg(t.border))
       .child(this.row("space", svg("mods/workspace-chrome/plus.svg").size(14), "New space", () => run("space.new"), shortcut("space.new")))
       .child(this.row("worktree", svg("mods/workspace-chrome/branch.svg").size(14), "New worktree…", () => openOverlay({ mod: "worktree", kind: "dialog", width: 460, height: 280, props: { space: space?.id, folder: panes().find(p => p.focused)?.cwd, action: "new" } }), "", Boolean(space)))
