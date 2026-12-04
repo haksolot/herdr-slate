@@ -1,0 +1,43 @@
+# Slate
+
+A calm layout for Herdr's desktop app, herdr-app: rounded islands, hairline
+borders, quiet chrome and status shown only where it says something.
+
+- **Sidebar**: agents nested under their space, spaces that fold (the dot becomes a chevron on
+  hover), machines spaced apart, pin on hover in place of the status.
+- **Tabs**: each tab is an island, the agent's folder is in its tooltip, Files and Changes sit on
+  the right, a slim 38 px top bar.
+- **Menus**: every item has an icon, every button a hover state and a pointer cursor.
+- **Sub-agent peek**: a slim bar with square icon buttons.
+- **Themes**: `slate-dark` and `slate-light`.
+
+## Install
+
+Run `./install.sh` (macOS, Linux, Git Bash on Windows) or `./install.ps1` (PowerShell). Either one
+copies `layouts/`, `themes/` and `mods/` into `~/.config/herdr-app`, sets the layout's pane gaps
+to 8 unless you chose some, and switches to the layout when herdr-app is running. Herdr reads the
+folder live: no restart.
+
+To switch by hand: `herdr-app do layout.switch '{"name":"slate"}'`.
+
+The layout uses the Inter font when it is installed, and the app's default font otherwise.
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `layouts/slate.json` | The layout, cloned from Herdr's `main` (0.1.20) |
+| `themes/slate-*.json` | Dark and light themes |
+| `mods/slate-side` | Sidebar: search, machines, spaces with their agents |
+| `mods/slate-tabs` | Tab islands and window buttons |
+| `mods/slate-menu` | Terminal and tab menu with icons |
+| `mods/slate-new-menu` | The + menu |
+| `mods/slate-peek` | The bar over a peeked sub-agent |
+| `mods/slate-files`, `mods/slate-changes` | Files and Changes panels |
+
+The mods are modified copies of Herdr's shipped mods. They still use some of Herdr's own assets,
+such as `mods/workspace-chrome/*.svg`, which herdr-app installs itself.
+
+## License
+
+Apache License 2.0, as Herdr. See `NOTICE`.

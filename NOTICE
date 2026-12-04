@@ -1,0 +1,7 @@
+Slate, a layout for herdr-app.
+
+The files under mods/ and layouts/ are derived from the mods and the `main` layout shipped with
+herdr-app (Apache License 2.0) and were modified: renamed, restyled and partly rewritten.
+
+The icons under mods/slate-menu/icons and mods/slate-peek/icons are drawn in the style of Lucide
+(https://lucide.dev, ISC License); some paths follow Lucide's.
