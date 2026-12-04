@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { Button, h_flex, Scrollbar, ScrollHandle } from "gpui-base";
-import { spaces, panes, checking, run, openOverlay, theme, window, shared, setShared, layout, settings, home, nextCommand, closeOverlay } from "herdr";
+import { spaces, panes, checking, run, openOverlay, theme, window, shared, setShared, layout, layoutOptions, settings, home, nextCommand, closeOverlay } from "herdr";
 
 // "~/Documents/Projects/x" for a tab's tooltip.
 function place(cwd) {
@@ -66,6 +66,7 @@ export default class Tabs extends View {
       for (;;) {
         const command = await nextCommand();
         if (command !== "palette") continue;
+        if (layoutOptions().centred_palette === false) { run("app.palette"); continue; }
         // Pressed again while open: close it (the dialog doesn't see the key, the binding does).
         const open = shared("slate.palette");
         if (open?.id && Date.now() - open.at < 1000) {
@@ -293,7 +294,9 @@ export default class Tabs extends View {
           .children(shown.map(item)))
         .when(shown.length > 0, el => el.child(Scrollbar.horizontal("tab-scroll").viewport_from_layout().absolute().top(6).left(0).right(0).h(9))))
       .child(div().h_full().flex_none().flex().items_center()
-        .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => openOverlay({ mod: "slate-new-menu", kind: "popup", width: 250, height: 640 })))
+        .child(button("tab-new", svg("mods/workspace-chrome/plus.svg").size(15), "New tab", () => layoutOptions().slate_new_menu === false
+          ? openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })
+          : openOverlay({ mod: "slate-new-menu", kind: "popup", width: 250, height: 640 })))
 )
       .child(div().flex_1())
       .child(h_flex().h_full().flex_none().items_center()

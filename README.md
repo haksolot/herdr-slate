@@ -14,6 +14,16 @@ borders, quiet chrome and status shown only where it says something.
 - **Sub-agent peek**: a slim bar with square icon buttons.
 - **Themes**: `slate-dark` and `slate-light`.
 
+## Options
+
+Settings > Look shows Slate's options. Besides pane gaps, the sidebar button, space marks and
+helpers, four switches turn Slate's own pieces off, back to Herdr's:
+
+- **Agents under their space**: off, one Agents list below the spaces.
+- **Centred command palette**: off, Herdr's palette at the top of the window.
+- **Slate + menu**: off, Herdr's + menu.
+- **Slate sub-agent bar**: off, Herdr's peek.
+
 ## Install
 
 Run `./install.sh` (macOS, Linux, Git Bash on Windows) or `./install.ps1` (PowerShell). Either one

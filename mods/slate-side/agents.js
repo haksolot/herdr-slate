@@ -250,7 +250,8 @@ export class AgentList {
     const pic = appIcon(k.program, 14, t);
     return h_flex().id(`helper-${parent}-${k.address}`).h(24).pl(28).pr(8).rounded(7).flex_none().items_center()
       .when(k.address === shown, el => el.bg(t.selected)).hover(s => s.bg(t.hover)).cursor_pointer()
-      .on_click(() => listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : peek(k.address))
+      .on_click(() => listed.has(k.address) ? run("pane.focus", { terminal: k.address })
+        : layoutOptions().slate_peek === false ? run("terminal.peek", { terminal: k.address }) : peek(k.address))
       .children(lines.map(line => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
         .when(Boolean(line), el => el.border_l(1.5).border_color(t.input))
         .when(line === "└" || line === "├", el => el.border_b(1.5).rounded_bl(6))))

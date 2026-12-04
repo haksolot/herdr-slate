@@ -1,6 +1,6 @@
 import { View, div, image } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
-import { agents, checking, keys, layout, openOverlay, props, run, spaces, theme, updates, window } from "herdr";
+import { agents, checking, keys, layout, layoutOptions, openOverlay, props, run, spaces, theme, updates, window } from "herdr";
 import { AgentList, groupedBySpace } from "./agents.js";
 import { SidebarMenu, formatShortcut, icon } from "./menus.js";
 import { SpaceList } from "./spaces.js";
@@ -32,7 +32,7 @@ export default class SheetSide extends View {
     const hint = formatShortcut(keys().find(k => (k.action === "slate-tabs.palette" || (k.section === "global" && k.action === "app.palette")))?.keys, mac);
     return h_flex().id("sheet-search").h(26).flex_1().min_w(0).items_center().px(9).gap(8).rounded(7)
       .border_1().border_color(t.border).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground)).cursor_pointer()
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => run("slate-tabs.palette"))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click(() => run(layoutOptions().centred_palette === false ? "app.palette" : "slate-tabs.palette"))
       .child(image("frame/welcome/herdr.png").size(16).rounded(4).flex_none())
       .child(div().flex_1().min_w(0).truncate().text_size(12.5).child("Search or run"))
       .when(Boolean(hint) && width >= 210, el => el.child(div().flex_none().text_size(11).child(hint)));
@@ -103,7 +103,7 @@ export default class SheetSide extends View {
   spaceList(t, narrow, mac, width) {
     const searchRow = mac && !narrow && !window()?.fullscreen;
     const allSpaces = spaces();
-    this.spaces.agentRows = narrow ? null : this.nestedAgents.rows(t, false, true);
+    this.spaces.agentRows = narrow || layoutOptions().nested_agents === false ? null : this.nestedAgents.rows(t, false, true);
     const spaceRows = this.spaces.rows(t, narrow, allSpaces);
     const active = allSpaces.find(s => s.active)?.id;
     if (active !== this.revealed || this.spaces.activeAt !== this.revealedAt || this.narrow !== narrow) {
@@ -118,6 +118,8 @@ export default class SheetSide extends View {
       })
       .when(searchRow, el => el.child(h_flex().flex_none().px(8).child(this.search(t, mac, width))))
       // No "Spaces" heading: each machine row offers + on hover, and the rail keeps its own button.
+      // With agents under their spaces there is no "Spaces" heading; with a separate Agents list there is.
+      .when(!narrow && layoutOptions().nested_agents === false, el => el.child(this.heading(t, "Spaces").mx(8).mt(2)))
       .when(narrow, el => el.child(this.heading(t, "").mt(1).justify_center().px(0)
         .child(this.button(t, "sheet-new-space", "plus", "New space", () => run("space.new")))))
       .when(!narrow, el => el.child(div().h(4).flex_none()))

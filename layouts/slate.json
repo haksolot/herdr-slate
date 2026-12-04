@@ -204,6 +204,37 @@
           "label": "Folded"
         }
       ]
+    },
+    "nested_agents": {
+      "kind": "switch",
+      "label": "Agents under their space",
+      "description": "Off: one Agents list below the spaces, as in Herdr.",
+      "default": true,
+      "set": {
+        "off": {
+          "agents": {
+            "hidden": false
+          }
+        }
+      }
+    },
+    "centred_palette": {
+      "kind": "switch",
+      "label": "Centred command palette",
+      "description": "Ctrl+Shift+P and the search field open it in the middle of the window. Off: Herdr's palette, at the top.",
+      "default": true
+    },
+    "slate_new_menu": {
+      "kind": "switch",
+      "label": "Slate + menu",
+      "description": "The tab bar's + menu, with a rounded scrollbar. Off: Herdr's menu.",
+      "default": true
+    },
+    "slate_peek": {
+      "kind": "switch",
+      "label": "Slate sub-agent bar",
+      "description": "A sub-agent clicked in the sidebar opens with Slate's bar. Off: Herdr's peek.",
+      "default": true
     }
   },
   "type": "row",
