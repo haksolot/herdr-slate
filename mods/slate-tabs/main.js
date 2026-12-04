@@ -84,7 +84,7 @@ export default class Tabs extends View {
   toggleChat() {
     const chat = findNode(layout(), "chat");
     if (!chat) return;
-    if (chat.hidden) { run("layout.show", { id: "chat" }); run("layout.hide", { id: "main" }); }
+    if (chat.hidden) { setShared("slate.chat.opened", Date.now()); run("layout.show", { id: "chat" }); run("layout.hide", { id: "main" }); }
     else { run("layout.show", { id: "main" }); run("layout.hide", { id: "chat" }); }
   }
 

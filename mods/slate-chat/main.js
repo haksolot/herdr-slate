@@ -7,7 +7,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle, TextView, TextareaState, Textarea } from "gpui-base";
-import { agents, checking, focused, hc, pickFiles, run, theme, watchFolder } from "herdr";
+import { agents, checking, focused, hc, pickFiles, run, shared, theme, watchFolder } from "herdr";
 import { adapterFor, screenPrompt } from "./adapters/index.js";
 
 const KEEP = 400; // messages kept in view
@@ -408,6 +408,10 @@ export default class Chat extends View {
   render(cx) {
     const t = theme();
     this.follow(cx);
+    // Shown again (slate-tabs' Chat button stamps it): the rows lay out anew, first shorter
+    // than they are, so the end is sought again on each frame for about a second.
+    const opened = shared("slate.chat.opened") ?? 0;
+    if (opened !== this.opened) { this.opened = opened; this.toEnd = 16; }
     const a = this.agent();
     const live = a?.status === "working";
     // Its own 1 px border with the 11 px corners the layout cuts: the card a terminal pane is.
@@ -426,7 +430,11 @@ export default class Chat extends View {
       : m.kind === "assistant" ? this.assistant(t, m, i) : this.tool(t, m, i, live && i > lastText));
     this.pending.forEach((p, i) => rows.push(this.pendingRow(t, p, i)));
     if (this.prompt && a?.status === "blocked") rows.push(this.promptCard(t));
-    if (this.stick && rows.length) { this.scroll.scroll_to_item(rows.length - 1); this.stick = false; }
+    if ((this.stick || this.toEnd > 0) && rows.length) {
+      this.scroll.scroll_to_item(rows.length - 1);
+      this.stick = false;
+      if (this.toEnd > 0 && --this.toEnd > 0) cx.timer.after(70, cx => cx.notify());
+    }
 
     return shell
       .child(div().flex_1().min_h(0).relative()
