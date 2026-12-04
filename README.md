@@ -3,6 +3,8 @@
 A calm layout for Herdr's desktop app, herdr-app: rounded islands, hairline
 borders, quiet chrome and status shown only where it says something.
 
+![Slate: spaces with their agents in the sidebar, tab islands on top](docs/screenshot.png)
+
 - **Sidebar**: agents nested under their space, spaces that fold (the dot becomes a chevron on
   hover), machines spaced apart, pin on hover in place of the status.
 - **Tabs**: each tab is an island, the agent's folder is in its tooltip, Files and Changes sit on
