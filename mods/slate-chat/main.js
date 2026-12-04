@@ -63,6 +63,7 @@ export default class Chat extends View {
     this.modelMenu = false;
     // Sent but not yet in the transcript: shown at once, dropped when the agent's copy arrives.
     this.pending = [];
+    this.keys = 0;
   }
 
   agent() {
@@ -96,6 +97,9 @@ export default class Chat extends View {
           if (gen !== this.gen) return;
           if (got.fresh) { this.messages = []; this.tools = new Map(); }
           adapter.apply(this.messages, this.tools, got.lines);
+          // A key of its own per message: the list is cut to KEEP, so a position names a
+          // different message after each read, and a text view keyed by it keeps the old text.
+          for (const m of this.messages) if (m.key == null) m.key = ++this.keys;
           this.settle();
           if (this.messages.length > KEEP) this.messages = this.messages.slice(-KEEP);
           const grew = got.lines.length > 0 || this.loading;
@@ -109,9 +113,10 @@ export default class Chat extends View {
           this.error = `Couldn't read the conversation: ${e?.message ?? e}`;
           cx.notify();
         }
-        // Wait for the transcript's folder to change, or 5 s at most.
+        // Wait for the transcript's folder to change, or 2 s at most: the runtime's own sleep,
+        // since a watch can be reclaimed without a word and a page timer never fires here.
         this.watch = watchFolder(where.folder);
-        await Promise.race([this.watch, new Promise(r => setTimeout(r, 5000))]);
+        await Promise.race([this.watch, cx.sleep(2000)]);
         this.watch?.cancel();
         if (gen !== this.gen) return;
       }
@@ -228,7 +233,7 @@ export default class Chat extends View {
   user(t, m, i) {
     return h_flex().w_full().justify_end().child(
       div().max_w(560).px(14).py(9).rounded(14).bg(t.selected).text_color(t.foreground).text_size(13.5).line_height("20px")
-        .child(TextView.markdown(`chat-u-${i}`, m.text).selectable()));
+        .child(TextView.markdown(`chat-u-${m.key}`, m.text).selectable()));
   }
 
   // Yours, on its way: the same bubble, lighter, with a word under it.
@@ -239,14 +244,14 @@ export default class Chat extends View {
     }
     return v_flex().w_full().items_end().gap(4)
       .child(div().max_w(560).px(14).py(9).rounded(14).bg(t.selected).opacity(0.7).text_color(t.foreground).text_size(13.5).line_height("20px")
-        .child(TextView.markdown(`chat-p-${i}`, p.text).selectable()))
+        .child(TextView.markdown(`chat-p-${p.sent}`, p.text).selectable()))
       .child(h_flex().gap(5).items_center().pr(4).text_size(11).text_color(t.dim)
         .child(svg("mods/workspace-chrome/spinner.svg").size(10).spin(900)).child("Sending…"));
   }
 
   assistant(t, m, i) {
     return div().w_full().text_color(t.foreground).text_size(13.5).line_height("21px")
-      .child(TextView.markdown(`chat-a-${i}`, m.text).selectable());
+      .child(TextView.markdown(`chat-a-${m.key}-${m.text.length}`, m.text).selectable());
   }
 
   tool(t, m, i, live) {
@@ -255,7 +260,7 @@ export default class Chat extends View {
       ? (live ? svg("mods/workspace-chrome/spinner.svg").size(11).text_color(t.working).spin(900) : div().size(6).rounded_full().bg(t.done))
       : div().size(6).rounded_full().bg(m.error ? t.blocked : t.done);
     return v_flex().w_full()
-      .child(h_flex().id(`chat-t-${i}`).h(26).px(8).gap(8).items_center().rounded(7).text_size(12.5)
+      .child(h_flex().id(`chat-t-${m.key}`).h(26).px(8).gap(8).items_center().rounded(7).text_size(12.5)
         .cursor_pointer().hover(s => s.bg(t.hover))
         .on_click((_e, cx) => { open ? this.openTools.delete(m.id) : this.openTools.add(m.id); cx.notify(); })
         .child(h_flex().size(12).flex_none().items_center().justify_center().child(mark))
