@@ -10,6 +10,7 @@ borders, quiet chrome and status shown only where it says something.
 - **Tabs**: each tab is an island, the agent's folder is in its tooltip, Files and Changes sit on
   the right, a slim 38 px top bar.
 - **Menus**: every item has an icon, every button a hover state and a pointer cursor.
+- **Command palette**: Ctrl+Shift+P opens it centred in the window.
 - **Sub-agent peek**: a slim bar with square icon buttons.
 - **Themes**: `slate-dark` and `slate-light`.
 
@@ -17,7 +18,7 @@ borders, quiet chrome and status shown only where it says something.
 
 Run `./install.sh` (macOS, Linux, Git Bash on Windows) or `./install.ps1` (PowerShell). Either one
 copies `layouts/`, `themes/` and `mods/` into `~/.config/herdr-app`, sets the layout's pane gaps
-to 8 unless you chose some, and switches to the layout when herdr-app is running. Herdr reads the
+to 8 unless you chose some, adds Slate's keys from `keys.json` where you have none, and switches to the layout when herdr-app is running. Herdr reads the
 folder live: no restart.
 
 To switch by hand: `herdr-app do layout.switch '{"name":"slate"}'`.
@@ -34,6 +35,8 @@ The layout uses the Inter font when it is installed, and the app's default font 
 | `mods/slate-tabs` | Tab islands and window buttons |
 | `mods/slate-menu` | Terminal and tab menu with icons |
 | `mods/slate-new-menu` | The + menu |
+| `mods/slate-palette` | The command palette, opened centred |
+| `keys.json` | Ctrl+Shift+P for the palette, in the slate layout only |
 | `mods/slate-peek` | The bar over a peeked sub-agent |
 | `mods/slate-files`, `mods/slate-changes` | Files and Changes panels |
 

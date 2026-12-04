@@ -13,15 +13,27 @@ for cand in python3 python; do
   if command -v "$cand" >/dev/null 2>&1 && "$cand" -c "import json" >/dev/null 2>&1; then py=$cand; break; fi
 done
 if [ -n "$py" ]; then
-  "$py" - "$dest/settings.json" <<'PY'
+  "$py" - "$dest/settings.json" "$here/keys.json" <<'PY'
 import json, os, sys
 p = sys.argv[1]
 s = json.load(open(p, encoding="utf-8")) if os.path.exists(p) else {}
 s.setdefault("layouts", {}).setdefault("slate", {}).setdefault("pane_gaps", "8")
 json.dump(s, open(p, "w", encoding="utf-8"), indent=2)
+# Slate's keys, only where the layout's section doesn't bind them already.
+k = os.path.join(os.path.dirname(p), "keys.json")
+# No keys.json yet: herdr-app writes its defaults on first start; one made here would replace them.
+if not os.path.exists(k):
+    print("Open herdr-app once, then run this again to add Ctrl+Shift+P.")
+    sys.exit(0)
+keys = json.load(open(k, encoding="utf-8"))
+ours = json.load(open(sys.argv[2], encoding="utf-8"))
+for section, binds in ours.items():
+    for key, action in binds.items():
+        keys.setdefault(section, {}).setdefault(key, action)
+json.dump(keys, open(k, "w", encoding="utf-8"), indent=2)
 PY
 else
-  echo "No Python: set the layout's pane gaps to 8 in Settings."
+  echo "No Python: set the layout's pane gaps to 8 in Settings, and merge keys.json by hand."
 fi
 echo "Slate installed in $dest"
 if command -v herdr-app >/dev/null 2>&1; then

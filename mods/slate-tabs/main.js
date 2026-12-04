@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { Button, h_flex, Scrollbar, ScrollHandle } from "gpui-base";
-import { spaces, panes, checking, run, openOverlay, theme, window, shared, setShared, layout, settings, home } from "herdr";
+import { spaces, panes, checking, run, openOverlay, theme, window, shared, setShared, layout, settings, home, nextCommand } from "herdr";
 
 // "~/Documents/Projects/x" for a tab's tooltip.
 function place(cwd) {
@@ -58,8 +58,16 @@ function savedPanels() {
 }
 
 export default class Tabs extends View {
-  init() {
+  init(_props, cx) {
     this.pressed = null;
+    // "slate-tabs.palette" (Ctrl+Shift+P in keys.json, the sidebar's search): the palette as a
+    // dialog, centred on both axes. Herdr's own app.palette sits at the top of the window.
+    if (!checking()) cx.spawn(async () => {
+      for (;;) {
+        const command = await nextCommand();
+        if (command === "palette") openOverlay({ mod: "slate-palette", kind: "dialog", width: 620, height: 408 });
+      }
+    });
     this.scroll = ScrollHandle.new();
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
   }

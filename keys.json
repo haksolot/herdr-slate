@@ -1,0 +1,5 @@
+{
+  "layout:slate": {
+    "ctrl-shift-p": "slate-tabs.palette"
+  }
+}
