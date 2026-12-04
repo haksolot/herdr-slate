@@ -1,22 +1,33 @@
-// Claude Code: the session running under a terminal, read from the transcript it writes as it goes
-// (~/.claude/projects/<folder>/<session>.jsonl). One JSON record per line.
+// Claude Code: the session running in a terminal, read from the transcript it writes as it goes
+// (~/.claude/projects/<folder>/<session>.jsonl, one JSON record per line), with `hc file read`.
 
-import { appHome, exec, hc } from "herdr";
+import { hc, home, terminals } from "herdr";
+import { readdir, readFile, exists } from "fs/promises";
 
-const HELPER = () => `${appHome()}/mods/slate-chat/helper.ps1`;
-let shell = null;
+const join = (...p) => p.join("/").replace(/\\/g, "/");
 
-// pwsh starts faster than Windows PowerShell; use it when it's there.
-async function powershell(args) {
-  const run = cmd => exec(cmd, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", HELPER(), ...args], { timeout: 20000 });
-  if (shell) return run(shell);
-  for (const cmd of ["pwsh", "powershell"]) {
-    try {
-      const r = await run(cmd);
-      if (r.code === 0 || r.stdout) { shell = cmd; return r; }
-    } catch { /* not installed */ }
+// `hc file read` a range of lines: { first, last, lines (the file's count), text }.
+async function readLines(path, offset, limit) {
+  const r = await hc(["file", "read", "--json", "--offset", String(offset), "--limit", String(limit), path]);
+  const d = JSON.parse(r.stdout || r.stderr || "{}");
+  if (d.error) {
+    // Past the end: nothing new. The message says how many lines there are.
+    const m = /has (\d+) lines/.exec(d.error.message ?? "");
+    if (m) return { first: offset, last: offset - 1, lines: Number(m[1]), text: "" };
+    throw new Error(d.error.message ?? "can't read the transcript");
   }
-  throw new Error("PowerShell not found");
+  return d;
+}
+
+// Live Claude Code sessions on this computer: ~/.claude/sessions/<pid>.json.
+async function sessions() {
+  const dir = join(home(), ".claude", "sessions");
+  const names = (await readdir(dir).catch(() => [])).filter(n => /^\d+\.json$/.test(n));
+  const out = [];
+  for (const n of names) {
+    try { out.push(JSON.parse(await readFile(join(dir, n), "utf8"))); } catch { /* being written */ }
+  }
+  return out;
 }
 
 // What a tool call did, in a few words.
@@ -51,27 +62,57 @@ export const claude = {
     return app === "claude-code" || name.includes("claude");
   },
 
-  // The transcript of the Claude Code session under this terminal, or null.
+  // The transcript of the Claude Code session in this terminal.
+  // A session started in a terminal starts after it: each terminal, newest first, takes the
+  // earliest session that started after it and that a newer terminal didn't take.
   async locate(terminal) {
     if (terminal.includes("/")) return { error: "Chat works for agents on this computer for now." };
-    const got = await hc(["get", terminal, "--json"]);
-    const pid = JSON.parse(got.stdout || "{}").pid;
-    if (!pid) return { error: "This terminal has no running program." };
-    const r = await powershell(["-Mode", "locate", "-Root", String(pid)]);
-    const found = JSON.parse(r.stdout.trim() || "{}");
-    if (!found.agent) return { error: "No Claude Code session runs in this terminal." };
-    if (!found.transcript) return { error: "Claude Code hasn't written this session's transcript yet." };
-    return { path: found.transcript, folder: found.transcript.replace(/[\\/][^\\/]+$/, ""), session: found.session };
+    const all = await sessions();
+    if (!all.length) return { error: "No Claude Code session is running." };
+    const terms = terminals().filter(t => !String(t.address).includes("/") && t.created_ms)
+      .sort((a, b) => b.created_ms - a.created_ms);
+    const taken = new Set();
+    let mine = null;
+    for (const t of terms) {
+      const s = all.filter(s => !taken.has(s.sessionId) && s.startedAt >= t.created_ms)
+        .sort((a, b) => a.startedAt - b.startedAt)[0];
+      if (!s) continue;
+      taken.add(s.sessionId);
+      if (t.address === terminal) { mine = s; break; }
+    }
+    if (!mine) return { error: "No Claude Code session found for this terminal." };
+    const projects = join(home(), ".claude", "projects");
+    let path = join(projects, String(mine.cwd).replace(/[^A-Za-z0-9]/g, "-"), `${mine.sessionId}.jsonl`);
+    if (!(await exists(path))) {
+      path = null;
+      for (const d of await readdir(projects).catch(() => [])) {
+        const p = join(projects, d, `${mine.sessionId}.jsonl`);
+        if (await exists(p)) { path = p; break; }
+      }
+    }
+    if (!path) return { error: "Claude Code hasn't written this session's transcript yet." };
+    return { path, folder: path.replace(/\/[^/]+$/, ""), session: mine.sessionId };
   },
 
-  // New text since `offset` (-1: the last ~512 KB). Returns { next, lines, fresh }.
+  // New lines after line `offset` (-1: the last 600). Returns { next, lines, fresh }.
+  // `hc file read` stops at 8 MB: a short answer is read on from where it stopped.
   async read(path, offset) {
-    const r = await powershell(["-Mode", "tail", "-Path", path, "-Offset", String(offset), "-Max", "6291456"]);
-    const d = JSON.parse(r.stdout.trim());
-    let text = d.text ?? "";
-    // Read from the middle of the file: the first line is cut, drop it.
-    if (d.partial_start) text = text.slice(text.indexOf("\n") + 1);
-    return { next: d.next, lines: text.split("\n").filter(Boolean), fresh: offset < 0 || d.partial_start };
+    let fresh = false;
+    if (offset < 0) {
+      const head = await readLines(path, 1, 1);
+      offset = Math.max(0, head.lines - 600);
+      fresh = true;
+    }
+    const lines = [];
+    for (let i = 0; i < 20; i++) {
+      const d = await readLines(path, offset + 1, 400);
+      if (d.lines < offset) return { next: -1, lines: [], fresh: false }; // the file shrank: start over
+      // Lines past 120 KB hold pictures (screenshots the agent read): nothing a chat shows.
+      if (d.text) lines.push(...d.text.split("\n").filter(l => l && l.length < 122880));
+      offset = Math.max(offset, d.last);
+      if (offset >= d.lines) break;
+    }
+    return { next: offset, lines, fresh };
   },
 
   // Adds records to the conversation: [{ kind: "user"|"assistant"|"tool", ... }].
