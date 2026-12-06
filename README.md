@@ -45,9 +45,9 @@ rows. A file name in inline code (`src/main.js`, `main.js:12`) is colored; a cli
 
 ## Split panes
 
-- Hovering a pane shows a bar over its top row (the terminal keeps its rows): the program, its
-  folder and branch, its status, and buttons to split right or down, swap with the next pane,
-  zoom and close.
+- Bringing the pointer near a pane's top right corner shows its buttons there, over the
+  terminal: split right or down, swap with the next pane, zoom and close. Elsewhere on the pane
+  nothing covers the terminal.
 - The tab bar has Split right and Split down for the focused pane, and a split tab shows how
   many panes it holds.
 - A terminal's right-click menu adds Swap with the next pane.
@@ -93,7 +93,7 @@ The layout uses the Inter font when it is installed, and the app's default font 
 | `mods/slate-menu` | Terminal and tab menu with icons |
 | `mods/slate-new-menu` | The + menu |
 | `mods/slate-chat` | The chat view and its agent adapters |
-| `mods/slate-pane` | The bar over a pane on hover: split, swap, zoom, close |
+| `mods/slate-pane` | A pane's buttons in its top right corner: split, swap, zoom, close |
 | `mods/slate-palette` | The command palette, opened centred |
 | `keys.json` | Ctrl+Shift+P for the palette, in the slate layout only |
 | `mods/slate-peek` | The bar over a peeked sub-agent |
