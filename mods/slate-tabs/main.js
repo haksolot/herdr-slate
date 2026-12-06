@@ -217,7 +217,7 @@ export default class Tabs extends View {
     const tabRoom = rowWidth - left - right - restore - captionWidth - 28;
     // Keep room for the active tab before giving any of it to the panels.
     const panelWidths = (enabled.includes("files") ? 64 : 0) + (enabled.includes("changes") ? 86 : 0);
-    const iconWidths = enabled.filter(panel => panel === "files" || panel === "changes").length * 32;
+    const iconWidths = enabled.filter(panel => panel === "files" || panel === "changes").length * 32 + 2 * 24 + 13;
     const panelLabels = false;
     const panelIcons = panelLabels || tabRoom >= 110 + iconWidths;
     const tabWidth = tabRoom - (panelLabels ? panelWidths : panelIcons ? iconWidths : 0);
@@ -234,6 +234,7 @@ export default class Tabs extends View {
     const sheetInk = sheetColor && inkOn(sheetColor);
     const closeInk = sheetColor && mix(sheetColor, sheetInk, 0.78);
     const foot = side => svg(`mods/slate-tabs/foot-${side}.svg`).size(9).absolute().bottom(0).text_color(sheetColor ?? t.background);
+    const paneCount = id => allPanes.filter(p => p.tab === id).length;
     const item = (c, i) => {
       const lead = allPanes.find(p => p.tab === c.id && p.program?.agent) ?? allPanes.find(p => p.tab === c.id);
       const program = lead?.program;
@@ -258,6 +259,10 @@ export default class Tabs extends View {
         .when(Boolean(program?.icon), el => el.child(div().flex_none().opacity(c.active ? 1 : 0.6)
           .child(program.tint ? svg(program.icon).size(14).text_color(ink) : image(program.icon).size(14))))
         .child(div().min_w(0).max_w(170).truncate().child(name))
+        // Split tabs say how many panes they hold.
+        .when(!squeeze && paneCount(c.id) > 1, el => el.child(h_flex().flex_none().h(16).px(4).gap(3).items_center().rounded(4)
+          .bg(t.hover).text_size(10.5).font_medium().text_color(t.dim)
+          .child(svg("mods/pane/split-right.svg").size(10)).child(String(paneCount(c.id)))))
         .when(!squeeze && Boolean(c.zoomed), el => el.child(svg("mods/pane/unzoom.svg").size(12).flex_none().text_color(t.accent)))
         .when(!squeeze && c.status === "working", el => el.child(svg("mods/workspace-chrome/spinner.svg").size(12).flex_none().text_color(t.working).spin(900)))
         .when(!squeeze && (c.status === "blocked" || c.status === "done"), el => el.child(div().size(6).rounded(3).bg(t[c.status])))
@@ -309,6 +314,11 @@ export default class Tabs extends View {
 )
       .child(div().flex_1())
       .child(h_flex().h_full().flex_none().items_center()
+        // Split the focused pane: hidden in the chat view, which shows no panes.
+        .when(panelIcons && selected && findNode(root, "chat")?.hidden !== false, el => el
+          .child(button("split-right", svg("mods/pane/split-right.svg").size(14), "Split right", () => run("pane.split", { direction: "right" })))
+          .child(button("split-down", svg("mods/pane/split-down.svg").size(14), "Split down", () => run("pane.split", { direction: "down" })))
+          .child(div().w(1).h(14).mx(6).bg(t.border)))
         .when(Boolean(findNode(root, "chat")), el => {
           const on = !findNode(root, "chat").hidden;
           return el.child(h_flex().id("panel-chat").h(24).w(24).justify_center().flex_none().items_center().rounded(7)

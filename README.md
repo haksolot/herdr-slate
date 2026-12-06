@@ -43,6 +43,20 @@ In the chat, fenced code is a read-only editor in the terminal's font, colored f
 terminal theme's palette, with a Copy button. Tables are a grid with a tinted header and striped
 rows. A file name in inline code (`src/main.js`, `main.js:12`) is colored; a click copies it.
 
+## Split panes
+
+- Bringing the pointer near a pane's top right corner shows its buttons there, over the
+  terminal: split right or down, swap with the next pane, zoom and close. Elsewhere on the pane
+  nothing covers the terminal.
+- The tab bar has Split right and Split down for the focused pane, and a split tab shows how
+  many panes it holds.
+- A terminal's right-click menu adds Swap with the next pane.
+- To move a pane, hover its top edge and drag the grip that appears in the middle; drop on the
+  centre of another pane to swap, or on an edge to place it there. Drag the gap between two
+  panes to resize them.
+- Keys: Ctrl+Shift+O and Ctrl+Shift+E split, Ctrl+Shift+Z zooms, Ctrl+Shift+X closes,
+  Alt+H/J/K/L moves between panes, Alt+Shift+H/J/K/L swaps.
+
 ## What the chat view reads and runs
 
 `slate-chat` reads two things on this computer, and sends nothing anywhere:
@@ -79,6 +93,7 @@ The layout uses the Inter font when it is installed, and the app's default font 
 | `mods/slate-menu` | Terminal and tab menu with icons |
 | `mods/slate-new-menu` | The + menu |
 | `mods/slate-chat` | The chat view and its agent adapters |
+| `mods/slate-pane` | A pane's buttons in its top right corner: split, swap, zoom, close |
 | `mods/slate-palette` | The command palette, opened centred |
 | `keys.json` | Ctrl+Shift+P for the palette, in the slate layout only |
 | `mods/slate-peek` | The bar over a peeked sub-agent |

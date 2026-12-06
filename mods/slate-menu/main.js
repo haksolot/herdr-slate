@@ -42,6 +42,7 @@ function items(p, git) {
               ["Split right", "pane.split", { direction: "right", pane: tg.pane }],
               ["Split down", "pane.split", { direction: "down", pane: tg.pane }],
               ["Zoom", "pane.zoom", { pane: tg.pane }],
+              ...swapEntry(tg.pane),
             ]
           : []),
         ...(term
@@ -79,10 +80,19 @@ function items(p, git) {
   }
 }
 
+// "Swap with the next pane", in a split tab: the next pane of the same tab, wrapping.
+function swapEntry(pane) {
+  const all = panes(), me = all.find(p => p.pane === pane);
+  const mine = me ? all.filter(p => p.tab === me.tab) : [];
+  if (mine.length < 2) return [];
+  const next = mine[(mine.indexOf(me) + 1) % mine.length];
+  return [["Swap with the next pane", "pane.swap", { pane, target: next.pane }]];
+}
+
 function menuIcon(command, args) {
   const by = {
     "pane.rename": "pencil", "tab.rename": "pencil", "space.rename": "pencil",
-    "pane.zoom": "maximize", "terminal.right_click": "pointer", "terminal.park": "undo",
+    "pane.zoom": "maximize", "pane.swap": "swap", "terminal.right_click": "pointer", "terminal.park": "undo",
     "pane.close": "close", "tab.close": "close", "space.close": "close",
     "tab.new": "tab-plus", "space.new": "space-plus", "app.help": "keyboard",
   };
