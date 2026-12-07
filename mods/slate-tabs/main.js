@@ -9,6 +9,7 @@ function place(cwd) {
   const c = norm(cwd), h = norm(home() ?? "");
   return h && (c === h || c.toLowerCase().startsWith(h.toLowerCase() + "/")) ? "~" + c.slice(h.length) : c;
 }
+import { WINDOWS, readQuota, shown as quotaShown, tone, until, at } from "./quota.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
 
 
@@ -81,6 +82,16 @@ export default class Tabs extends View {
       }
     });
     this.scroll = ScrollHandle.new();
+    // Claude quotas from the status line file: read now, then every 30 s while the window shows.
+    this.quota = null;
+    if (!checking()) {
+      const refresh = async (cx) => {
+        const q = await readQuota(this.quota);
+        if (JSON.stringify(q) !== JSON.stringify(this.quota)) { this.quota = q; cx.notify(); }
+      };
+      cx.spawn(refresh);
+      cx.timer.every(30000, (cx) => { if (window()?.visible !== false) cx.spawn(refresh); });
+    }
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
   }
 
@@ -366,6 +377,20 @@ export default class Tabs extends View {
           .child(button("split-right", svg("mods/pane/split-right.svg").size(14), "Split right", () => run("pane.split", { direction: "right" })))
           .child(button("split-down", svg("mods/pane/split-down.svg").size(14), "Split down", () => run("pane.split", { direction: "down" })))
           .child(div().w(1).h(14).mx(6).bg(t.border)))
+        // Claude quotas: the 5 h and weekly shares used, a popup with their resets on click.
+        .when(panelIcons && Boolean(this.quota), el => {
+          const parts = WINDOWS.map(win => ({ win, w: quotaShown(this.quota, win.key) })).filter(p => p.w);
+          const tip = parts.map(({ win, w }) => `${win.label}: ${Math.round(w.used)} %${w.resets ? ` · resets in ${until(w.resets)}` : ""}`).join(" · ");
+          return el.child(h_flex().id("panel-quota").h(24).px(7).mr(4).gap(8).flex_none().items_center().rounded(7)
+            .text_size(11.5).text_color(t.muted).hover(s => s.bg(t.hover)).tooltip(tip).on_mouse_down("left", stop).cursor_pointer()
+            .on_click(() => openOverlay({ mod: "slate-quota", kind: "popup", width: 280, height: 220, props: { rows: WINDOWS.map(win => {
+              const w = quotaShown(this.quota, win.key);
+              return { label: win.label, used: w ? Math.round(w.used) : null, note: !w ? "No figure yet" : w.resets ? `Resets in ${until(w.resets)} · ${at(w.resets)}` : "Starts again with your next message" };
+            }) } }))
+            .children(parts.map(({ win, w }) => h_flex().gap(4).items_center()
+              .child(div().text_color(t.dim).child(win.short))
+              .child(div().font_medium().text_color(tone(t, w.used) ?? t.foreground).child(`${Math.round(w.used)}%`)))));
+        })
         .when(panelIcons, el => {
           const on = Boolean(this.monitor) && this.monitorTerminal().some(x => x.address === this.monitor.terminal);
           return el.child(h_flex().id("panel-monitor").h(24).w(24).justify_center().flex_none().items_center().rounded(7)
