@@ -2,10 +2,16 @@
 # Copies Slate into herdr-app's config folder and switches to it.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-dest="${HERDR_APP_CONFIG:-$HOME/.config/herdr-app}"
+# The app reads HERDR_APP_HOME when set (a Scoop install points it at its persist folder).
+dest="${HERDR_APP_HOME:-${HERDR_APP_CONFIG:-$HOME/.config/herdr-app}}"
 mkdir -p "$dest/layouts" "$dest/themes" "$dest/mods"
 cp "$here"/layouts/*.json "$dest/layouts/"
 cp "$here"/themes/*.json "$dest/themes/"
+# Each mod.json first: herdr-app reads the folder live, and a new mod seen before its mod.json
+# gets the default place, a 320 px panel added to the layout.
+for m in "$here"/mods/*/; do
+  n=$(basename "$m"); mkdir -p "$dest/mods/$n"; cp "$m/mod.json" "$dest/mods/$n/"
+done
 cp -R "$here"/mods/. "$dest/mods/"
 # Pane gaps of 8, unless a value is already set for the layout.
 py=

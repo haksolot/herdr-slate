@@ -17,6 +17,11 @@ borders, quiet chrome and status shown only where it says something.
   folders on `@`, and attaches files (picked, dropped, or pictures pasted). Claude Code, on this computer, for now; agents plug in as adapters
   (`mods/slate-chat/adapters/`).
 - **Command palette**: Ctrl+Shift+P opens it centred in the window.
+- **System monitor**: Ctrl+Shift+M, the pulse button in the tab row or "System monitor" in the
+  palette opens `btop` in a floating window (it remembers where you drop it); the same key, ✕
+  or `q` closes it. btop runs only while the window is open, so nothing watches the machine the
+  rest of the time. Needs `btop` on the PATH (`scoop install btop`, `brew install btop`, your
+  distribution's package).
 - **Sub-agent peek**: a slim bar with square icon buttons.
 - **Themes**: `slate-dark` and `slate-light`.
 
@@ -74,7 +79,7 @@ that terminal.
 ## Install
 
 Run `./install.sh` (macOS, Linux, Git Bash on Windows) or `./install.ps1` (PowerShell). Either one
-copies `layouts/`, `themes/` and `mods/` into `~/.config/herdr-app`, sets the layout's pane gaps
+copies `layouts/`, `themes/` and `mods/` into herdr-app's home (`$HERDR_APP_HOME`, else `~/.config/herdr-app`), sets the layout's pane gaps
 to 8 unless you chose some, adds Slate's keys from `keys.json` where you have none, and switches to the layout when herdr-app is running. Herdr reads the
 folder live: no restart.
 
