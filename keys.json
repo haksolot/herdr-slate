@@ -1,5 +1,6 @@
 {
   "layout:slate": {
-    "ctrl-shift-p": "slate-tabs.palette"
+    "ctrl-shift-p": "slate-tabs.palette",
+    "ctrl-shift-m": "slate-tabs.monitor"
   }
 }

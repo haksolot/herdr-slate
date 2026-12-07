@@ -1,10 +1,18 @@
 # Copies Slate into herdr-app's config folder and switches to it.
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
-$dest = if ($env:HERDR_APP_CONFIG) { $env:HERDR_APP_CONFIG } else { Join-Path $HOME ".config/herdr-app" }
+# The app reads HERDR_APP_HOME when set (a Scoop install points it at its persist folder).
+$dest = if ($env:HERDR_APP_HOME) { $env:HERDR_APP_HOME } elseif ($env:HERDR_APP_CONFIG) { $env:HERDR_APP_CONFIG } else { Join-Path $HOME ".config/herdr-app" }
 foreach ($d in "layouts", "themes", "mods") { New-Item -ItemType Directory -Force (Join-Path $dest $d) | Out-Null }
 Copy-Item (Join-Path $here "layouts/*.json") (Join-Path $dest "layouts") -Force
 Copy-Item (Join-Path $here "themes/*.json") (Join-Path $dest "themes") -Force
+# Each mod.json first: herdr-app reads the folder live, and a new mod seen before its mod.json
+# gets the default place, a 320 px panel added to the layout.
+foreach ($m in Get-ChildItem (Join-Path $here "mods") -Directory) {
+  $to = Join-Path $dest "mods/$($m.Name)"
+  New-Item -ItemType Directory -Force $to | Out-Null
+  Copy-Item (Join-Path $m.FullName "mod.json") $to -Force
+}
 Copy-Item (Join-Path $here "mods/*") (Join-Path $dest "mods") -Recurse -Force
 # Pane gaps of 8, unless a value is already set for the layout.
 $settings = Join-Path $dest "settings.json"

@@ -17,6 +17,14 @@ borders, quiet chrome and status shown only where it says something.
   folders on `@`, and attaches files (picked, dropped, or pictures pasted). Claude Code, on this computer, for now; agents plug in as adapters
   (`mods/slate-chat/adapters/`).
 - **Command palette**: Ctrl+Shift+P opens it centred in the window.
+- **System monitor**: Ctrl+Shift+M, the pulse button in the tab row or "System monitor" in the
+  palette opens `btop` in a floating window (it remembers where you drop it); the same key, ✕
+  or `q` closes it. btop runs only while the window is open, so nothing watches the machine the
+  rest of the time. Needs `btop` on the PATH (`scoop install btop`, `brew install btop`, your
+  distribution's package).
+- **Claude quotas**: `5h 26% · 7d 32%` in the tab row, your Claude plan's 5-hour and weekly
+  limits, yellow from 70 % and red from 90 %; a click shows bars and when each starts again. It
+  needs the status line below.
 - **Sub-agent peek**: a slim bar with square icon buttons.
 - **Themes**: `slate-dark` and `slate-light`.
 
@@ -57,6 +65,22 @@ rows. A file name in inline code (`src/main.js`, `main.js:12`) is colored; a cli
 - Keys: Ctrl+Shift+O and Ctrl+Shift+E split, Ctrl+Shift+Z zooms, Ctrl+Shift+X closes,
   Alt+H/J/K/L moves between panes, Alt+Shift+H/J/K/L swaps.
 
+## Claude quotas
+
+Claude Code hands its status line command the plan's limits (`rate_limits.five_hour` and
+`rate_limits.seven_day`, Pro and Max plans). Slate's command only copies what it gets to
+`~/.cache/slate/claude-status.json`, and the tab row reads that file every 30 s while the window
+shows: nothing asks Anthropic anything, and the figures move while a Claude Code session runs.
+Add it to `~/.claude/settings.json`:
+
+```json
+"statusLine": { "type": "command", "command": "mkdir -p ~/.cache/slate && cat > ~/.cache/slate/claude-status.json" }
+```
+
+It prints nothing, so Claude Code's own status line stays empty. Already using one? Copy stdin to
+the file in your script before it prints (`tee ~/.cache/slate/claude-status.json | your-script`).
+Claude Code reports no per-model weekly limit, so neither does Slate.
+
 ## What the chat view reads and runs
 
 `slate-chat` reads two things on this computer, and sends nothing anywhere:
@@ -74,7 +98,7 @@ that terminal.
 ## Install
 
 Run `./install.sh` (macOS, Linux, Git Bash on Windows) or `./install.ps1` (PowerShell). Either one
-copies `layouts/`, `themes/` and `mods/` into `~/.config/herdr-app`, sets the layout's pane gaps
+copies `layouts/`, `themes/` and `mods/` into herdr-app's home (`$HERDR_APP_HOME`, else `~/.config/herdr-app`), sets the layout's pane gaps
 to 8 unless you chose some, adds Slate's keys from `keys.json` where you have none, and switches to the layout when herdr-app is running. Herdr reads the
 folder live: no restart.
 

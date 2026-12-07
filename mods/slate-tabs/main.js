@@ -1,6 +1,6 @@
 import { View, div, svg, image } from "gpui-kit";
 import { Button, h_flex, Scrollbar, ScrollHandle } from "gpui-base";
-import { spaces, panes, checking, run, openOverlay, theme, window, shared, setShared, layout, layoutOptions, settings, home, nextCommand, closeOverlay } from "herdr";
+import { spaces, panes, checking, run, openOverlay, theme, window, shared, setShared, layout, layoutOptions, settings, home, nextCommand, closeOverlay, hc, terminals, notify } from "herdr";
 
 // "~/Documents/Projects/x" for a tab's tooltip.
 function place(cwd) {
@@ -9,12 +9,14 @@ function place(cwd) {
   const c = norm(cwd), h = norm(home() ?? "");
   return h && (c === h || c.toLowerCase().startsWith(h.toLowerCase() + "/")) ? "~" + c.slice(h.length) : c;
 }
+import { WINDOWS, readQuota, shown as quotaShown, tone, until, at } from "./quota.js";
 import { SIDEBAR, DEFAULT_SIDEBAR_WIDTH, expanded, findNode, railWidth, sidebarMode, sidebarWidthKey, resizeSidebar, rememberWidth, toggleSidebar, hideSidebar, showSidebar } from "./sidebar.js";
 
 
 // Same as the agents mod: drops a status glyph, keeps a leading bracket or quote.
 const clean = (s) => (s ?? "").replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").replace(/^\[ [!.] \] /, "").trim();
 const TAB_HEIGHT = 26; // an island, centred in the row
+const MONITOR = "slate-monitor"; // the btop terminal's name
 
 // A tab Herdr named (unnamed, or after its program) follows its agent's live
 // title, as the agents list does; a name the person gave stays.
@@ -67,6 +69,8 @@ export default class Tabs extends View {
         const command = await nextCommand();
         // "slate-tabs.chat": swap the terminals (main) for the focused agent's chat, and back.
         if (command === "chat") { this.toggleChat(); continue; }
+        // "slate-tabs.monitor" (Ctrl+Shift+M): btop in a floating window, and away again.
+        if (command === "monitor") { await this.toggleMonitor(); continue; }
         if (command !== "palette") continue;
         if (layoutOptions().centred_palette === false) { run("app.palette"); continue; }
         // Pressed again while open: close it (the dialog doesn't see the key, the binding does).
@@ -78,6 +82,16 @@ export default class Tabs extends View {
       }
     });
     this.scroll = ScrollHandle.new();
+    // Claude quotas from the status line file: read now, then every 30 s while the window shows.
+    this.quota = null;
+    if (!checking()) {
+      const refresh = async (cx) => {
+        const q = await readQuota(this.quota);
+        if (JSON.stringify(q) !== JSON.stringify(this.quota)) { this.quota = q; cx.notify(); }
+      };
+      cx.spawn(refresh);
+      cx.timer.every(30000, (cx) => { if (window()?.visible !== false) cx.spawn(refresh); });
+    }
     this.swipe = { acc: 0, steps: 0, at: 0, last: 0 };
   }
 
@@ -86,6 +100,50 @@ export default class Tabs extends View {
     if (!chat) return;
     if (chat.hidden) { setShared("slate.chat.opened", Date.now()); run("layout.show", { id: "chat" }); run("layout.hide", { id: "main" }); }
     else { run("layout.show", { id: "main" }); run("layout.hide", { id: "chat" }); }
+  }
+
+  // btop in a floating window over everything, with slate-monitor as its title bar. It runs in a
+  // terminal of its own with no pane, only while the window is open: closing the window ends it,
+  // and it ending (q) closes the window. Nothing samples the machine the rest of the time.
+  monitorTerminal() {
+    const live = (x) => x.state === "live" && (x.name === MONITOR || x.labels?.slate === "monitor");
+    return terminals().filter(live);
+  }
+
+  async toggleMonitor() {
+    if (this.monitorBusy) return;
+    this.monitorBusy = true;
+    try {
+      const open = this.monitor && this.monitorTerminal().find((x) => x.address === this.monitor.terminal);
+      if (open) {
+        run("terminal.kill", { terminal: this.monitor.terminal });
+        closeOverlay(this.monitor.overlay);
+        this.monitor = null;
+        return;
+      }
+      // One left from before a restart (the window and its kill didn't make it): end it first,
+      // which also frees its name.
+      for (const old of this.monitorTerminal()) await hc(["kill", old.address]);
+      const r = await hc(["run", "--bg", "--json", "--no-parent", "--rm", "--no-notify",
+        "--name", MONITOR, "--label", "slate=monitor", "--cwd", home(), "btop"]);
+      const terminal = r.code === 0 ? JSON.parse(r.stdout || "{}").address : null;
+      if (!terminal) {
+        notify({ title: "System monitor", body: `btop didn't start: ${(r.stderr || r.stdout).trim() || "is it installed?"}`, level: "error" });
+        return;
+      }
+      const overlay = openOverlay({
+        kind: "window", key: "slate-monitor", width: 0.72, height: 0.78,
+        layout: { type: "column", children: [
+          { type: "block", size: { px: 34 }, content: { mod: "slate-monitor", props: { terminal } } },
+          { type: "block", content: { terminal } },
+        ] },
+      });
+      this.monitor = { terminal, overlay };
+    } catch (e) {
+      notify({ title: "System monitor", body: String(e?.message ?? e), level: "error" });
+    } finally {
+      this.monitorBusy = false;
+    }
   }
 
   savePanel(space, value) {
@@ -217,7 +275,7 @@ export default class Tabs extends View {
     const tabRoom = rowWidth - left - right - restore - captionWidth - 28;
     // Keep room for the active tab before giving any of it to the panels.
     const panelWidths = (enabled.includes("files") ? 64 : 0) + (enabled.includes("changes") ? 86 : 0);
-    const iconWidths = enabled.filter(panel => panel === "files" || panel === "changes").length * 32 + 2 * 24 + 13;
+    const iconWidths = enabled.filter(panel => panel === "files" || panel === "changes").length * 32 + 3 * 24 + 13;
     const panelLabels = false;
     const panelIcons = panelLabels || tabRoom >= 110 + iconWidths;
     const tabWidth = tabRoom - (panelLabels ? panelWidths : panelIcons ? iconWidths : 0);
@@ -319,6 +377,27 @@ export default class Tabs extends View {
           .child(button("split-right", svg("mods/pane/split-right.svg").size(14), "Split right", () => run("pane.split", { direction: "right" })))
           .child(button("split-down", svg("mods/pane/split-down.svg").size(14), "Split down", () => run("pane.split", { direction: "down" })))
           .child(div().w(1).h(14).mx(6).bg(t.border)))
+        // Claude quotas: the 5 h and weekly shares used, a popup with their resets on click.
+        .when(panelIcons && Boolean(this.quota), el => {
+          const parts = WINDOWS.map(win => ({ win, w: quotaShown(this.quota, win.key) })).filter(p => p.w);
+          const tip = parts.map(({ win, w }) => `${win.label}: ${Math.round(w.used)} %${w.resets ? ` · resets in ${until(w.resets)}` : ""}`).join(" · ");
+          return el.child(h_flex().id("panel-quota").h(24).px(7).mr(4).gap(8).flex_none().items_center().rounded(7)
+            .text_size(11.5).text_color(t.muted).hover(s => s.bg(t.hover)).tooltip(tip).on_mouse_down("left", stop).cursor_pointer()
+            .on_click(() => openOverlay({ mod: "slate-quota", kind: "popup", width: 280, height: 220, props: { rows: WINDOWS.map(win => {
+              const w = quotaShown(this.quota, win.key);
+              return { label: win.label, used: w ? Math.round(w.used) : null, note: !w ? "No figure yet" : w.resets ? `Resets in ${until(w.resets)} · ${at(w.resets)}` : "Starts again with your next message" };
+            }) } }))
+            .children(parts.map(({ win, w }) => h_flex().gap(4).items_center()
+              .child(div().text_color(t.dim).child(win.short))
+              .child(div().font_medium().text_color(tone(t, w.used) ?? t.foreground).child(`${Math.round(w.used)}%`)))));
+        })
+        .when(panelIcons, el => {
+          const on = Boolean(this.monitor) && this.monitorTerminal().some(x => x.address === this.monitor.terminal);
+          return el.child(h_flex().id("panel-monitor").h(24).w(24).justify_center().flex_none().items_center().rounded(7)
+            .tooltip(on ? "Close the system monitor" : "System monitor (btop)").when(on, el => el.bg(t.selected)).text_color(on ? t.foreground : t.muted)
+            .hover(s => s.bg(t.hover)).on_mouse_down("left", stop).cursor_pointer()
+            .on_click(() => run("slate-tabs.monitor")).child(svg("mods/slate-monitor/icons/activity.svg").size(14)));
+        })
         .when(Boolean(findNode(root, "chat")), el => {
           const on = !findNode(root, "chat").hidden;
           return el.child(h_flex().id("panel-chat").h(24).w(24).justify_center().flex_none().items_center().rounded(7)
